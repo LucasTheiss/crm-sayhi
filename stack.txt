@@ -1,0 +1,43 @@
+Stack do CRM
+
+Backend
+
+Python 3.12+
+FastAPI, com Pydantic v2 para validação e DTOs
+SQLAlchemy 2.0 (ORM) e Alembic (migrations)
+PostgreSQL
+Auth: JWT (PyJWT) e senha com hash (argon2 ou bcrypt)
+uv para gerenciar dependências e o ambiente virtual
+Ruff (lint e formatação) e mypy (tipos)
+
+Testes
+
+pytest e pytest-asyncio
+httpx (TestClient)
+Testcontainers (Postgres de verdade)
+Coverage
+
+Frontend
+
+React, TypeScript e Vite
+TanStack Query, React Hook Form e Zod
+Tailwind ou shadcn/ui, para não perder tempo com CSS
+
+Infra
+
+Docker e Docker Compose
+GitHub Actions: lint, tipos, testes e build
+OpenAPI, gerado automaticamente pelo FastAPI
+
+Fase AWS (depois)
+
+RDS (Postgres), S3 (anexos), SQS com Lambda em Python (e-mails e tarefas assíncronas)
+ECS Fargate ou App Runner (API), CloudWatch (logs)
+boto3
+
+Fase IA (opcional, por último)
+
+Agente no CRM com o SDK da OpenAI ou da Anthropic e tool calling. Exemplo: "resuma os negócios parados há 30 dias" ou "crie uma tarefa de follow-up".
+pgvector, se quiser busca semântica em notas e e-mails.
+
+A arquitetura segue a mesma de antes: monolito modular por funcionalidade (contacts/, companies/, deals/, activities/, users/), com router, service, repository e schemas em cada módulo.

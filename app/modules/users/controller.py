@@ -1,55 +1,16 @@
 from typing import Annotated
-
-import jwt
+from app.core.auth import access_token, check_own_company, is_superadmin, get_current_user, require_admin
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.core.database import get_db
+from app.modules.companies.model import Company
 from app.modules.users.model import User
 from app.modules.users.view import LoginBody, TokenView, UserCreate, UserUpdate, UserView
 
 controller = APIRouter()
-_bearer = HTTPBearer(auto_error=False)
-
-
-def _access_token(user_id: int) -> str:
-    return jwt.encode({"sub": str(user_id)}, settings.jwt_secret, algorithm=settings.jwt_algorithm)
-
-
-def get_current_user(
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
-    db: Annotated[Session, Depends(get_db)],
-) -> User:
-    # shortcut: token only proves the user exists, add roles when profiles differ.
-    if credentials is None:
-        raise HTTPException(status_code=401, detail="Não autenticado")
-    try:
-        payload = jwt.decode(
-            credentials.credentials,
-            settings.jwt_secret,
-            algorithms=[settings.jwt_algorithm],
-        )
-        user_id = int(payload["sub"])
-    except (jwt.PyJWTError, KeyError, ValueError):
-        raise HTTPException(status_code=401, detail="Token inválido") from None
-    user = db.get(User, user_id)
-    if user is None:
-        raise HTTPException(status_code=401, detail="Token inválido")
-    return user
-
-def require_admin(current: Annotated[User, Depends(get_current_user)]) -> User:
-    if current.role != "admin":
-        raise HTTPException(status_code=403, detail="Sem permissão")
-    return current
-
-def require_superadmin(current: Annotated[User, Depends(get_current_user)]) -> User:
-    if current.role != "admin" or current.company_id is not None:
-        raise HTTPException(status_code=403, detail="Sem permissão")
-    return current
 
 def _get_or_404(db: Session, user_id: int) -> User:
     user = db.get(User, user_id)
@@ -71,9 +32,11 @@ def create_user(
     db: Annotated[Session, Depends(get_db)], 
     current: Annotated[User, Depends(require_admin)]
     ) -> User:
-    
-    if current.company_id != body.company_id and current.company_id is not None:
-        raise HTTPException(status_code=405, detail="Sem permissão")
+    check_own_company(current, body.company_id)
+    # apenas superadmins consegueriam tentar cadastrar com empresa que não existe
+    if is_superadmin(current):
+        if (db.get(Company, body.company_id == None)):
+            raise HTTPException(status_code=404, detail="Empresa não encontrada")
     user = User(name=body.name, email=body.email, company_id=body.company_id)
     user.set_password(body.password)
     db.add(user)
@@ -87,7 +50,7 @@ def login(body: LoginBody, db: Annotated[Session, Depends(get_db)]) -> TokenView
     user = db.scalar(select(User).where(User.email == body.email))
     if user is None or not user.verify_password(body.password):
         raise HTTPException(status_code=401, detail="E-mail ou senha inválidos")
-    return TokenView(access_token=_access_token(user.id))
+    return TokenView(access_token=access_token(user.id))
 
 
 @controller.get("/me", response_model=UserView)
@@ -135,7 +98,9 @@ def update_user(
 def delete_user(
     user_id: int,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    current: Annotated[User, Depends(get_current_user)],
 ) -> None:
-    db.delete(_get_or_404(db, user_id))
+    user = _get_or_404(db, user_id)
+    check_own_company(current, user.company_id)
+    db.delete(user)
     db.commit()

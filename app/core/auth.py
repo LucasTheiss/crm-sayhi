@@ -1,0 +1,52 @@
+import jwt
+from typing import Annotated
+
+from fastapi import Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.orm import Session
+from app.core.config import settings
+from app.core.database import get_db
+from app.modules.users.model import User
+
+_bearer = HTTPBearer(auto_error=False)
+
+def access_token(user_id: int) -> str:
+    return jwt.encode({"sub": str(user_id)}, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+def get_current_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    db: Annotated[Session, Depends(get_db)],
+) -> User:
+    # shortcut: token only proves the user exists, add roles when profiles differ.
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Não autenticado")
+    try:
+        payload = jwt.decode(
+            credentials.credentials,
+            settings.jwt_secret,
+            algorithms=[settings.jwt_algorithm],
+        )
+        user_id = int(payload["sub"])
+    except (jwt.PyJWTError, KeyError, ValueError):
+        raise HTTPException(status_code=401, detail="Token inválido") from None
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Token inválido")
+    return user
+
+def require_admin(current: Annotated[User, Depends(get_current_user)]) -> User:
+    if current.role != "admin":
+        raise HTTPException(status_code=403, detail="Sem permissão")
+    return current
+
+def require_superadmin(current: Annotated[User, Depends(get_current_user)]) -> User:
+    if not is_superadmin(current):
+        raise HTTPException(status_code=403, detail="Sem permissão")
+    return current
+
+def is_superadmin(current: User) -> bool:
+    return current.role == "admin" and current.company_id is None
+
+def check_own_company(current: User, target: int) -> None:
+    if not is_superadmin(current) and current.company_id != target:
+        raise HTTPException(status_code=403, detail="Sem permissão para essa empresa")

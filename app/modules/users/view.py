@@ -12,6 +12,7 @@ class UserCreate(_LowerEmail):
     name: str = Field(min_length=1, max_length=200)
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
+    company_id: int
 
 
 class UserUpdate(_LowerEmail):
@@ -31,6 +32,7 @@ class UserView(BaseModel):
     id: int
     name: str
     email: str
+    company_id: int
 
 
 class TokenView(BaseModel):

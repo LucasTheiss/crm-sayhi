@@ -41,6 +41,15 @@ def get_current_user(
         raise HTTPException(status_code=401, detail="Token inválido")
     return user
 
+def require_admin(current: Annotated[User, Depends(get_current_user)]) -> User:
+    if current.role != "admin":
+        raise HTTPException(status_code=403, detail="Sem permissão")
+    return current
+
+def require_superadmin(current: Annotated[User, Depends(get_current_user)]) -> User:
+    if current.role != "admin" or current.company_id is not None:
+        raise HTTPException(status_code=403, detail="Sem permissão")
+    return current
 
 def _get_or_404(db: Session, user_id: int) -> User:
     user = db.get(User, user_id)
@@ -56,10 +65,16 @@ def _commit(db: Session) -> None:
         db.rollback()
         raise HTTPException(status_code=409, detail="E-mail já cadastrado") from None
 
-
 @controller.post("", response_model=UserView, status_code=201)
-def create_user(body: UserCreate, db: Annotated[Session, Depends(get_db)]) -> User:
-    user = User(name=body.name, email=body.email)
+def create_user(
+    body: UserCreate, 
+    db: Annotated[Session, Depends(get_db)], 
+    current: Annotated[User, Depends(require_admin)]
+    ) -> User:
+    
+    if current.company_id != body.company_id and current.company_id is not None:
+        raise HTTPException(status_code=405, detail="Sem permissão")
+    user = User(name=body.name, email=body.email, company_id=body.company_id)
     user.set_password(body.password)
     db.add(user)
     _commit(db)

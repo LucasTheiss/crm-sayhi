@@ -2,7 +2,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 class _LowerEmail(BaseModel):
-    @field_validator("email")
+    @field_validator("email", check_fields=False)
     @classmethod
     def lower_email(cls, value: str) -> str:
         return value.lower()
@@ -12,6 +12,7 @@ class UserCreate(_LowerEmail):
     name: str = Field(min_length=1, max_length=200)
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
+    company_id: int
 
 
 class UserUpdate(_LowerEmail):
@@ -31,6 +32,7 @@ class UserView(BaseModel):
     id: int
     name: str
     email: str
+    company_id: int
 
 
 class TokenView(BaseModel):

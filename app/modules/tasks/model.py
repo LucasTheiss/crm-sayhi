@@ -4,7 +4,6 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy import Enum as SQLAlchemyEnum
 
-
 from app.core.database import Base
 from app.modules.tasks.enums import TaskType
 
@@ -12,7 +11,7 @@ class Task(Base):
     __tablename__ = "tasks"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"))
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), nullable=False)
     lead_id: Mapped[int] = mapped_column(ForeignKey("leads.id"))
     contact_id: Mapped[int] = mapped_column(ForeignKey("contact.id"))
     responsible_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))

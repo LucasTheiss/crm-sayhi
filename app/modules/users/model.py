@@ -1,4 +1,4 @@
-import datetime
+from datetime import datetime
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
 from sqlalchemy import DateTime, String, ForeignKey

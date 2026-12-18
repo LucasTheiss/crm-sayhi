@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String
+from sqlalchemy import Boolean, DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy import Enum as SQLAlchemyEnum
 
@@ -11,7 +11,7 @@ from app.modules.tasks.enums import TaskType
 class Task(Base):
     __tablename__ = "tasks"
 
-    id: Mapped[int] = mapped_column(int, primary_key=True)
+    id: Mapped[int] = mapped_column(primary_key=True)
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"))
     lead_id: Mapped[int] = mapped_column(ForeignKey("leads.id"))
     contact_id: Mapped[int] = mapped_column(ForeignKey("contact.id"))
@@ -26,5 +26,5 @@ class Task(Base):
     )
     text: Mapped[str] = mapped_column(String(255))
     due_at: Mapped[datetime] = mapped_column(DateTime)
-    is_completed: Mapped[bool] = mapped_column(bool)
+    is_completed: Mapped[bool] = mapped_column(Boolean)
     result: Mapped[str] = mapped_column(String(255))

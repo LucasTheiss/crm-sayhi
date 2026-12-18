@@ -2,7 +2,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 class _LowerEmail(BaseModel):
-    @field_validator("email")
+    @field_validator("email", check_fields=False)
     @classmethod
     def lower_email(cls, value: str) -> str:
         return value.lower()

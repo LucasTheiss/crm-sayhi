@@ -1,5 +1,5 @@
 from pydantic import BaseModel
 
 
-class DealView(BaseModel):
+class LeadView(BaseModel):
     id: int

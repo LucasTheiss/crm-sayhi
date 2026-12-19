@@ -13,6 +13,11 @@ _hasher = PasswordHasher()
 class User(Base):
     __tablename__ = "users"
 
+    def __init__(self, *, password: str | None = None, **kwargs):
+        super().__init__(**kwargs)
+        if password is not None:
+            self.set_password(password)
+
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False)

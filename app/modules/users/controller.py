@@ -1,30 +1,30 @@
 from typing import Annotated
-from app.core.auth import access_token, check_own_company, is_superadmin, get_current_user, require_admin
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.auth import (
+    access_token,
+    check_own_company,
+    get_current_user,
+    is_superadmin,
+    require_admin,
+)
 from app.core.database import get_db
+from app.core.shared_db import commit_or_409
 from app.modules.companies.model import Company
 from app.modules.users.model import User
 from app.modules.users.view import LoginBody, TokenView, UserCreate, UserUpdate, UserView
 
 controller = APIRouter()
+integrity_detail: str = "E-mail já cadastrado"
 
 def _get_or_404(db: Session, user_id: int) -> User:
     user = db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="Usuário não encontrado")
     return user
-
-
-def _commit(db: Session) -> None:
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(status_code=409, detail="E-mail já cadastrado") from None
 
 @controller.post("", response_model=UserView, status_code=201)
 def create_user(
@@ -35,12 +35,12 @@ def create_user(
     check_own_company(current, body.company_id)
     # apenas superadmins consegueriam tentar cadastrar com empresa que não existe
     if is_superadmin(current):
-        if (db.get(Company, body.company_id == None)):
+        if (db.get(Company, body.company_id) is None):
             raise HTTPException(status_code=404, detail="Empresa não encontrada")
     user = User(name=body.name, email=body.email, company_id=body.company_id)
     user.set_password(body.password)
     db.add(user)
-    _commit(db)
+    commit_or_409(db, integrity_detail)
     db.refresh(user)
     return user
 
@@ -61,18 +61,28 @@ def me(current: Annotated[User, Depends(get_current_user)]) -> User:
 @controller.get("", response_model=list[UserView])
 def list_users(
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    current: Annotated[User, Depends(get_current_user)],
+    company_id: int | None = None
 ) -> list[User]:
-    return list(db.scalars(select(User).order_by(User.id)))
+    query = select(User).order_by(User.role, User.id)
+    if not is_superadmin(current):
+        query = query.where(User.company_id == current.company_id)
+
+    elif company_id:
+        query = query.where(User.company_id == company_id)
+
+    return list(db.scalars(query))
 
 
 @controller.get("/{user_id}", response_model=UserView)
 def get_user(
     user_id: int,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    current: Annotated[User, Depends(get_current_user)],
 ) -> User:
-    return _get_or_404(db, user_id)
+    user = _get_or_404(db, user_id)
+    check_own_company(current, user.company_id)
+    return user
 
 
 @controller.patch("/{user_id}", response_model=UserView)
@@ -80,16 +90,17 @@ def update_user(
     user_id: int,
     body: UserUpdate,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_user)],
+    current: Annotated[User, Depends(get_current_user)],
 ) -> User:
     user = _get_or_404(db, user_id)
+    check_own_company(current, user.company_id)
     if body.name is not None:
         user.name = body.name
     if body.email is not None:
         user.email = body.email
     if body.password is not None:
         user.set_password(body.password)
-    _commit(db)
+    commit_or_409(db, integrity_detail)
     db.refresh(user)
     return user
 

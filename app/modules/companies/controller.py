@@ -5,10 +5,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.auth import require_superadmin
 from app.core.database import get_db
 from app.modules.companies.model import Company
 from app.modules.companies.view import CompanyCreate, CompanyUpdate, CompanyView
-from app.core.auth import require_superadmin
 from app.modules.users.model import User
 
 controller = APIRouter()

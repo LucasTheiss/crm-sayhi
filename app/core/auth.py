@@ -1,9 +1,10 @@
-import jwt
 from typing import Annotated
 
+import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
+
 from app.core.config import settings
 from app.core.database import get_db
 from app.modules.users.model import User
@@ -49,4 +50,4 @@ def is_superadmin(current: User) -> bool:
 
 def check_own_company(current: User, target: int) -> None:
     if not is_superadmin(current) and current.company_id != target:
-        raise HTTPException(status_code=403, detail="Sem permissão para essa empresa")
+        raise HTTPException(status_code=404, detail="Registro não encontrado")

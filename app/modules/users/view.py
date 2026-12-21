@@ -19,6 +19,7 @@ class UserUpdate(_LowerEmail):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     email: EmailStr | None = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
+    role: str | None = None
 
 
 class LoginBody(_LowerEmail):

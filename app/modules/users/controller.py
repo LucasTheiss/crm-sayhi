@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
@@ -12,19 +12,13 @@ from app.core.auth import (
     require_admin,
 )
 from app.core.database import get_db
-from app.core.shared_db import commit_or_409
+from app.core.shared_db import commit_or_409, get_company_scoped, list_company_scoped
 from app.modules.companies.model import Company
 from app.modules.users.model import User
 from app.modules.users.view import LoginBody, TokenView, UserCreate, UserUpdate, UserView
 
 controller = APIRouter()
 integrity_detail: str = "E-mail já cadastrado"
-
-def _get_or_404(db: Session, user_id: int) -> User:
-    user = db.get(User, user_id)
-    if user is None:
-        raise HTTPException(status_code=404, detail="Usuário não encontrado")
-    return user
 
 @controller.post("", response_model=UserView, status_code=201)
 def create_user(
@@ -37,8 +31,7 @@ def create_user(
     if is_superadmin(current):
         if (db.get(Company, body.company_id) is None):
             raise HTTPException(status_code=404, detail="Empresa não encontrada")
-    user = User(name=body.name, email=body.email, company_id=body.company_id)
-    user.set_password(body.password)
+    user = User(name=body.name, email=body.email, password=body.password, company_id=body.company_id)
     db.add(user)
     commit_or_409(db, integrity_detail)
     db.refresh(user)
@@ -64,14 +57,7 @@ def list_users(
     current: Annotated[User, Depends(get_current_user)],
     company_id: int | None = None
 ) -> list[User]:
-    query = select(User).order_by(User.role, User.id)
-    if not is_superadmin(current):
-        query = query.where(User.company_id == current.company_id)
-
-    elif company_id:
-        query = query.where(User.company_id == company_id)
-
-    return list(db.scalars(query))
+    return list_company_scoped(db, current, User, company_id)
 
 
 @controller.get("/{user_id}", response_model=UserView)
@@ -80,9 +66,20 @@ def get_user(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
 ) -> User:
-    user = _get_or_404(db, user_id)
-    check_own_company(current, user.company_id)
-    return user
+    return get_company_scoped(db, current, User, user_id)
+
+
+ALL_USER_FIELDS = frozenset({"name", "email", "password", "role"})
+
+
+def _allowed_user_fields(current: User, target: User) -> frozenset[str]:
+    if is_superadmin(current):
+        return ALL_USER_FIELDS
+    if current.id == target.id:
+        return frozenset({"email", "password"})
+    if current.role == "admin":
+        return frozenset({"email"})
+    raise HTTPException(status_code=403, detail="Sem permissão para editar este usuário")
 
 
 @controller.patch("/{user_id}", response_model=UserView)
@@ -92,14 +89,15 @@ def update_user(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
 ) -> User:
-    user = _get_or_404(db, user_id)
-    check_own_company(current, user.company_id)
-    if body.name is not None:
-        user.name = body.name
-    if body.email is not None:
-        user.email = body.email
-    if body.password is not None:
-        user.set_password(body.password)
+    user = get_company_scoped(db, current, User, user_id)
+    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
+    if not set(changes) <= _allowed_user_fields(current, user):
+        raise HTTPException(status_code=403, detail="Campo não permitido para este usuário")
+    password = changes.pop("password", None)
+    for field, value in changes.items():
+        setattr(user, field, value)
+    if password is not None:
+        user.set_password(password)
     commit_or_409(db, integrity_detail)
     db.refresh(user)
     return user
@@ -109,9 +107,10 @@ def update_user(
 def delete_user(
     user_id: int,
     db: Annotated[Session, Depends(get_db)],
-    current: Annotated[User, Depends(get_current_user)],
+    current: Annotated[User, Depends(require_admin)],
 ) -> None:
-    user = _get_or_404(db, user_id)
-    check_own_company(current, user.company_id)
+    user = get_company_scoped(db, current, User, user_id)
+    if user.role == "admin" and not is_superadmin(current):
+        raise HTTPException(status_code=403, detail="Sem permissão para excluir admins, solicite ao suporte")
     db.delete(user)
-    db.commit()
+    commit_or_409(db, "Erro de integridade dos dados, valide dependências")

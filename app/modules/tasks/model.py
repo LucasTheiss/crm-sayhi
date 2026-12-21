@@ -13,7 +13,7 @@ class Task(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), nullable=False)
     lead_id: Mapped[int] = mapped_column(ForeignKey("leads.id"))
-    contact_id: Mapped[int] = mapped_column(ForeignKey("contact.id"))
+    contact_id: Mapped[int] = mapped_column(ForeignKey("contacts.id"))
     responsible_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     type: Mapped[TaskType] = mapped_column(
         SQLAlchemyEnum(

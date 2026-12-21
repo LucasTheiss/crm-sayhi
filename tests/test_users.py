@@ -1,18 +1,33 @@
 import pytest
 from httpx import AsyncClient
 
+base_company = 1
+
+@pytest.fixture
+async def superadmin_header(client: AsyncClient) -> dict:
+    global admin_headers
+    login = await client.post(
+            "/users/login",
+            json={"email": "teste@gmail.com", "password": "senha123"},
+        )
+    token = login.json()["access_token"]
+
+    return {"Authorization": f"Bearer {token}"}
 
 @pytest.mark.asyncio
-async def test_create_lists_and_hides_password(client: AsyncClient) -> None:
+async def test_create_lists_and_hides_password(client: AsyncClient, superadmin_header: dict) -> None:
     created = await client.post(
         "/users",
-        json={"name": "Ana", "email": "Ana@Example.com", "password": "secret123"},
+        headers=superadmin_header,
+        json={"name": "Ana", "email": "Ana@Example.com", "password": "secret123", "company_id": base_company},
     )
     assert created.status_code == 201
     body = created.json()
     assert body["email"] == "ana@example.com"
     assert "password" not in body
     assert "password_hash" not in body
+    assert "secret123" not in body
+    assert body["company_id"] == 1
 
     login = await client.post(
         "/users/login",
@@ -27,14 +42,17 @@ async def test_create_lists_and_hides_password(client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
-async def test_duplicate_email_and_bad_login(client: AsyncClient) -> None:
-    payload = {"name": "Ana", "email": "ana@example.com", "password": "secret123"}
-    assert (await client.post("/users", json=payload)).status_code == 201
-    assert (await client.post("/users", json=payload)).status_code == 409
+async def test_duplicate_email(client: AsyncClient, superadmin_header: dict) -> None:
+    payload = {"name": "Ana", "email": "ana@example.com", "password": "secret123", "company_id": base_company}
+    assert (await client.post("/users", headers=superadmin_header, json=payload)).status_code == 201
+    assert (await client.post("/users", headers=superadmin_header, json=payload)).status_code == 409
 
+
+@pytest.mark.asyncio
+async def test_bad_login(client: AsyncClient) -> None:
     wrong = await client.post(
         "/users/login",
-        json={"email": "ana@example.com", "password": "wrong-pass"},
+        json={"email": "teste@gmail.com", "password": "senhaerrada"},
     )
     assert wrong.status_code == 401
 

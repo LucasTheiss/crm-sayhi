@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator, Iterator
+from typing import override
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -8,6 +9,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.database import Base, get_db
 from app.main import app
+from app.modules import Company
 from app.modules.users.model import User
 
 
@@ -27,6 +29,13 @@ async def client() -> AsyncIterator[AsyncClient]:
             yield db
         finally:
             db.close()
+
+    db = sessions()
+    superadmin = User(name="superadmin", email="teste@gmail.com", password="senha123", role="admin")
+    company = Company(name="Empresa")
+    db.add(superadmin)
+    db.add(company)
+    db.commit()
 
     app.dependency_overrides[get_db] = override_get_db
     try:

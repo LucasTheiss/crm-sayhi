@@ -1,4 +1,4 @@
-from typing import Annotated, cast
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
@@ -6,13 +6,13 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import (
     access_token,
-    check_own_company,
+    assert_company_access,
     get_current_user,
     is_superadmin,
     require_admin,
 )
 from app.core.database import get_db
-from app.core.shared_db import commit_or_409, get_company_scoped, list_company_scoped
+from app.core.shared_db import commit_or_409, get_company_scoped, get_or_404, list_company_scoped
 from app.modules.companies.model import Company
 from app.modules.users.model import User
 from app.modules.users.view import LoginBody, TokenView, UserCreate, UserUpdate, UserView
@@ -26,12 +26,13 @@ def create_user(
     db: Annotated[Session, Depends(get_db)], 
     current: Annotated[User, Depends(require_admin)]
     ) -> User:
-    check_own_company(current, body.company_id)
-    # apenas superadmins consegueriam tentar cadastrar com empresa que não existe
-    if is_superadmin(current):
-        if (db.get(Company, body.company_id) is None):
-            raise HTTPException(status_code=404, detail="Empresa não encontrada")
-    user = User(name=body.name, email=body.email, password=body.password, company_id=body.company_id)
+    if body.company_id is not None:
+        assert_company_access(current, body.company_id)
+        get_or_404(db, Company, body.company_id)
+    elif is_superadmin(current):
+        raise HTTPException(status_code=400, detail="Campos faltantes na criação do usuário")
+    company = current.company_id or body.company_id
+    user = User(name=body.name, email=body.email, password=body.password, company_id=company)
     db.add(user)
     commit_or_409(db, integrity_detail)
     db.refresh(user)
@@ -78,7 +79,7 @@ def _allowed_user_fields(current: User, target: User) -> frozenset[str]:
     if current.id == target.id:
         return frozenset({"email", "password"})
     if current.role == "admin":
-        return frozenset({"email"})
+        return frozenset({"name"})
     raise HTTPException(status_code=403, detail="Sem permissão para editar este usuário")
 
 
@@ -109,8 +110,10 @@ def delete_user(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(require_admin)],
 ) -> None:
+    if current.id == user_id:
+        raise HTTPException(status_code=400, detail="Você não pode excluir a própria conta, entre em contato com o suporte")
     user = get_company_scoped(db, current, User, user_id)
     if user.role == "admin" and not is_superadmin(current):
-        raise HTTPException(status_code=403, detail="Sem permissão para excluir admins, solicite ao suporte")
+        raise HTTPException(status_code=403, detail="Sem permissão para excluir admins, entre em contato com o suporte")
     db.delete(user)
     commit_or_409(db, "Erro de integridade dos dados, valide dependências")

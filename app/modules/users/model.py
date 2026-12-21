@@ -21,7 +21,7 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), nullable=True)
+    company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"), nullable=True)
     role: Mapped[str] = mapped_column(String(5), default="user")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.now)
     password_hash: Mapped[str] = mapped_column(String(255))

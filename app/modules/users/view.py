@@ -1,3 +1,4 @@
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
@@ -12,14 +13,14 @@ class UserCreate(_LowerEmail):
     name: str = Field(min_length=1, max_length=200)
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
-    company_id: int
+    company_id: int | None = None
 
 
 class UserUpdate(_LowerEmail):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     email: EmailStr | None = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
-    role: str | None = None
+    role: Literal["admin", "user"] | None = None
 
 
 class LoginBody(_LowerEmail):
@@ -33,7 +34,7 @@ class UserView(BaseModel):
     id: int
     name: str
     email: str
-    company_id: int
+    company_id: int | None
 
 
 class TokenView(BaseModel):

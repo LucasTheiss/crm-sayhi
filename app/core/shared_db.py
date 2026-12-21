@@ -1,9 +1,10 @@
+from typing import Protocol, runtime_checkable
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.auth import check_own_company, is_superadmin
+from app.core.auth import assert_company_access, is_superadmin
 from app.core.database import Base
 from app.modules import User
 
@@ -30,7 +31,7 @@ def get_company_scoped(
     ) -> Base:
     assert_company_scoped(model)
     obj = get_or_404(db, model, target)
-    check_own_company(current, obj.company_id)
+    assert_company_access(current, obj.company_id)
     return obj
 
 def list_company_scoped(
@@ -52,3 +53,7 @@ def list_company_scoped(
 def assert_company_scoped(model: type[Base]) -> None:
     if not hasattr(model, "company_id"):
         raise TypeError(f"{model.__name__} incompatível com validação de escopo por empresa, não tem company_id")
+
+@runtime_checkable
+class CompanyScoped(Protocol):
+    company_id: int

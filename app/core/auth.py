@@ -48,6 +48,6 @@ def require_superadmin(current: Annotated[User, Depends(get_current_user)]) -> U
 def is_superadmin(current: User) -> bool:
     return current.role == "admin" and current.company_id is None
 
-def check_own_company(current: User, target: int) -> None:
+def assert_company_access(current: User, target: int) -> None:
     if not is_superadmin(current) and current.company_id != target:
         raise HTTPException(status_code=404, detail="Registro não encontrado")

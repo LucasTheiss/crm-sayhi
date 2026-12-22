@@ -2,9 +2,7 @@
 
 No mesmo commit do módulo:
 
-1. Em `app/core/shared_db.py`, torne genéricos `get_or_404`, `get_company_scoped` e `list_company_scoped`: `def get_or_404[T: Base](db: Session, model: type[T], target: int) -> T:`. Sem isso o mypy recusa o retorno das rotas; `cast` e `-> Base` só escondem o erro.
-2. No mesmo arquivo, importe `Company` de `app.modules` e adicione as duas funções abaixo.
-3. Apague o item "Tipagem" de `docs/TODO.md`. Os 3 erros de `company_id` em `shared_db.py` são de outro item e continuam.
+Em `app/core/shared_db.py`, importe `Company` de `app.modules` e adicione as duas funções abaixo.
 
 ```python
 def resolve_company_id(db: Session, current: User, company_id: int | None) -> int:

@@ -19,28 +19,28 @@ def commit_or_409(db: Session, detail: str) -> None:
         raise HTTPException(status_code=409, detail=detail) from None
 
 
-def get_or_404(db: Session, model: type[Base], target: int) -> Base:
+def get_or_404[T: Base](db: Session, model: type[T], target: int) -> T:
     obj = db.get(model, target)
     if obj is None:
         raise HTTPException(status_code=404, detail=f"Registro de {model.__name__} não encontrado")
     return obj
 
 
-def get_company_scoped(
+def get_company_scoped[T: Base](
     db: Session,
     current: User,
-    model: type[Base],
+    model: type[T],
     target: int,
-) -> Base:
+) -> T:
     assert_company_scoped(model)
     obj = get_or_404(db, model, target)
     assert_company_access(current, obj.company_id)
     return obj
 
 
-def list_company_scoped(
-    db: Session, current: User, model: type[Base], company_id: int | None = None
-) -> list[Base]:
+def list_company_scoped[T: Base](
+    db: Session, current: User, model: type[T], company_id: int | None = None
+) -> list[T]:
     assert_company_scoped(model)
     query = select(model)
     if not is_superadmin(current):

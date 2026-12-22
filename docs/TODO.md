@@ -6,7 +6,7 @@ Fazer antes dos módulos novos. Com a base vermelha, o agente não separa o erro
 
 - `app/modules/tasks/controller.py` e `view.py` são rascunho com erro de sintaxe. Enquanto existirem assim, `uv run mypy` para neles e não checa o resto.
 - `uv run ruff check .`: 15 erros, em `tasks`, `users`, `companies` e `core/shared_db.py`. `uv run ruff format .`: 10 arquivos fora do formato.
-- `mypy` sem `tasks`: 15 erros. O item "Tipagem" abaixo resolve 9 e evita 3 em cada módulo novo. Os outros 6:
+- `mypy` sem `tasks`: 6 erros:
   - `core/shared_db.py`: `Base` não tem `company_id` (3).
   - `companies/controller.py`: `get_company` declara `company_id: int | None`, e é parâmetro de rota obrigatório (2).
   - `users/model.py`: `__init__` sem anotação em `**kwargs` (1).
@@ -67,4 +67,3 @@ Fazer antes dos módulos novos. Com a base vermelha, o agente não separa o erro
 - **Login** (`POST /users/login`):
   - Rate limit. Hoje não há limite de tentativas.
   - Mesmo tempo de resposta quando o email não existe. Hoje são cerca de 6 ms contra 72 ms, o que revela quais emails estão cadastrados.
-- **Tipagem:** tornar `get_or_404`, `get_company_scoped` e `list_company_scoped` genéricos (`[T: Base]`). Isso remove os 6 erros do `mypy` em `users/controller.py`.

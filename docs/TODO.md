@@ -15,8 +15,6 @@ Fazer antes dos módulos novos. Com a base vermelha, o agente não separa o erro
 
 ## banco: divergências
 
-- `tasks` tem model e não tem migration: `alembic upgrade head` não cria a tabela.
-- `tasks/model.py` contra `docs/database.md`: `lead_id` e `contact_id` são obrigatórios (o documento pede exatamente um), `type` grava `CALL` em vez de `call`, e o tipo `message` não está no documento.
 - `list_company_scoped` não tem `ORDER BY`: a ordem da lista pode mudar entre chamadas.
 - A FK de `users.company_id` foi criada sem nome em `f496830961fe`, e o downgrade dessa migration quebra.
 - `created_at` de `users` e `companies` não tem fuso.

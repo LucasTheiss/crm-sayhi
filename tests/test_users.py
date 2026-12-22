@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core import rate_limit
 from app.core.auth import access_token
 from app.core.config import settings
-from app.modules import Contact, Lead, Task, User
+from app.modules import Lead, Task, User
 from app.modules.tasks.enums import TaskType
 
 
@@ -419,17 +419,16 @@ async def test_delete_user_with_tasks(
     client: AsyncClient, db: Session, superadmin_header: dict, user_header: dict
 ) -> None:
     user = await get_me(client, user_header)
-    db.add_all([Lead(id=1), Contact(id=1)])
+    db.add(Lead(id=1))
     db.flush()
     db.add(
         Task(
             company_id=user["company_id"],
             lead_id=1,
-            contact_id=1,
             responsible_user_id=user["id"],
             type=TaskType.CALL,
             text="Ligar",
-            due_at=datetime(2026, 12, 31),
+            due_at=datetime(2026, 12, 31, tzinfo=UTC),
             is_completed=False,
             result="",
         )

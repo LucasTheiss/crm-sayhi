@@ -54,9 +54,3 @@ Fazer antes dos módulos novos. Com a base vermelha, o agente não separa o erro
 - `app/modules/users/service.py` (novo): geração e validação de token, troca de email e de senha.
 - `app/core/email.py` (novo): envio de email, infraestrutura compartilhada.
 - `alembic/versions/`: migration da tabela de tokens.
-
-## users: melhorias pendentes
-
-- **Login** (`POST /users/login`):
-  - Rate limit. Hoje não há limite de tentativas.
-  - Mesmo tempo de resposta quando o email não existe. Hoje são cerca de 6 ms contra 72 ms, o que revela quais emails estão cadastrados.

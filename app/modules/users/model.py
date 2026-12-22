@@ -1,3 +1,4 @@
+import secrets
 from datetime import datetime
 
 from argon2 import PasswordHasher
@@ -8,6 +9,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base
 
 _hasher = PasswordHasher()
+
+# Senha que ninguém sabe: login com e-mail inexistente gasta o mesmo tempo que um real.
+UNKNOWN_USER_HASH = _hasher.hash(secrets.token_urlsafe())
 
 
 class User(Base):

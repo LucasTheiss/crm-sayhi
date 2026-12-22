@@ -2,9 +2,10 @@ from datetime import UTC, datetime, timedelta
 
 import jwt
 import pytest
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 from sqlalchemy.orm import Session
 
+from app.core import rate_limit
 from app.core.auth import access_token
 from app.core.config import settings
 from app.modules import Contact, Lead, Task, User
@@ -39,6 +40,48 @@ async def test_bad_login(client: AsyncClient) -> None:
     )
     assert unknown.status_code == 401
     assert unknown.json() == wrong.json()
+
+
+@pytest.mark.asyncio
+async def test_login_checks_a_hash_for_unknown_email(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hashes: list[str] = []
+    monkeypatch.setattr(
+        User, "verify_password", lambda user, _: bool(hashes.append(user.password_hash))
+    )
+    for email in ("teste@gmail.com", "naoexiste@gmail.com"):
+        login = await client.post("/users/login", json={"email": email, "password": "senha123"})
+        assert login.status_code == 401, email
+
+    # mesmos parâmetros do argon2, logo mesmo custo
+    known, unknown = (h.split("$")[:4] for h in hashes)
+    assert known == unknown
+
+
+@pytest.mark.asyncio
+async def test_login_rate_limit(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 1_000_000 * rate_limit.WINDOW_SECONDS
+    monkeypatch.setattr(rate_limit.time, "time", lambda: now)
+    monkeypatch.setattr(User, "verify_password", lambda user, password: password == "senha123")
+
+    async def login(email: str, password: str) -> Response:
+        return await client.post("/users/login", json={"email": email, "password": password})
+
+    for _ in range(10):
+        assert (await login("teste@gmail.com", "senhaerrada")).status_code == 401
+    # nem a senha certa passa, e maiúscula não abre outra contagem
+    blocked = await login("TESTE@gmail.com", "senha123")
+    assert blocked.status_code == 429
+    assert blocked.headers["Retry-After"] == str(rate_limit.WINDOW_SECONDS)
+
+    # outra conta segue livre até o limite do IP
+    for n in range(89):
+        assert (await login(f"conta{n}@example.com", "senhaerrada")).status_code == 401, n
+    assert (await login("outra@example.com", "senhaerrada")).status_code == 429
+
+    now += rate_limit.WINDOW_SECONDS
+    assert (await login("teste@gmail.com", "senha123")).status_code == 200
 
 
 @pytest.mark.asyncio

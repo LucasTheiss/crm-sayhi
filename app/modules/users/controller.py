@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -12,9 +12,10 @@ from app.core.auth import (
     require_admin,
 )
 from app.core.database import get_db
+from app.core.rate_limit import check_rate_limit, client_ip
 from app.core.shared_db import commit_or_409, get_company_scoped, get_or_404, list_company_scoped
 from app.modules.companies.model import Company
-from app.modules.users.model import User
+from app.modules.users.model import UNKNOWN_USER_HASH, User
 from app.modules.users.view import LoginBody, TokenView, UserCreate, UserUpdate, UserView
 
 controller = APIRouter()
@@ -47,9 +48,14 @@ def create_user(
 
 
 @controller.post("/login", response_model=TokenView)
-def login(body: LoginBody, db: Annotated[Session, Depends(get_db)]) -> TokenView:
+def login(body: LoginBody, request: Request, db: Annotated[Session, Depends(get_db)]) -> TokenView:
+    ip = client_ip(request)
+    check_rate_limit(f"login:{ip}", 100)  # uma senha testada em muitas contas
+    check_rate_limit(f"login:{ip}:{body.email}", 10)  # muitas senhas numa conta
     user = db.scalar(select(User).where(User.email == body.email))
-    if user is None or not user.verify_password(body.password):
+    if user is None:
+        user = User(password_hash=UNKNOWN_USER_HASH)
+    if not user.verify_password(body.password):
         raise HTTPException(status_code=401, detail="E-mail ou senha inválidos")
     return TokenView(access_token=access_token(user))
 

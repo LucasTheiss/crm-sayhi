@@ -11,6 +11,7 @@ from sqlalchemy.pool import StaticPool
 os.environ["JWT_SECRET"] = "segredo-somente-para-os-testes-automatizados"
 
 from app.core.database import Base, get_db
+from app.core.rate_limit import reset_rate_limit
 from app.main import app
 from app.modules import Company
 from app.modules.users.model import User
@@ -35,6 +36,7 @@ async def client() -> AsyncIterator[AsyncClient]:
         finally:
             db.close()
 
+    reset_rate_limit()
     db = sessions()
     superadmin = User(name="superadmin", email="teste@gmail.com", password="senha123", role="admin")
     company = Company(name="Empresa")

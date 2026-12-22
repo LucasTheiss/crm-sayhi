@@ -32,7 +32,7 @@ def create_user(
     elif is_superadmin(current):
         raise HTTPException(status_code=400, detail="Campos faltantes na criação do usuário")
     company = current.company_id or body.company_id
-    if body.role is not None and not is_superadmin(current) and body.role == "admin":
+    if not is_superadmin(current) and body.role == "admin":
         raise HTTPException(status_code=403, detail="Sem permissão para criar admins, contate o suporte")
     user = User(name=body.name, email=body.email, password=body.password, company_id=company, role=body.role)
     db.add(user)

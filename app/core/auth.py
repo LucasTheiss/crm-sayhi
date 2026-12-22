@@ -1,3 +1,4 @@
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 import jwt
@@ -10,10 +11,12 @@ from app.core.database import get_db
 from app.modules.users.model import User
 
 _bearer = HTTPBearer(auto_error=False)
+TOKEN_TTL = timedelta(hours=12)
 
 
 def access_token(user_id: int) -> str:
-    return jwt.encode({"sub": str(user_id)}, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+    payload = {"sub": str(user_id), "exp": datetime.now(UTC) + TOKEN_TTL}
+    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
 def get_current_user(
@@ -28,6 +31,7 @@ def get_current_user(
             credentials.credentials,
             settings.jwt_secret,
             algorithms=[settings.jwt_algorithm],
+            options={"require": ["exp"]},
         )
         user_id = int(payload["sub"])
     except (jwt.PyJWTError, KeyError, ValueError):

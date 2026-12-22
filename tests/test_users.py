@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 import jwt
 import pytest
@@ -48,11 +48,16 @@ async def test_invalid_tokens(client: AsyncClient) -> None:
 
     assert (await client.get("/users/me")).status_code == 401
 
+    future = datetime.now(UTC) + timedelta(hours=1)
     tokens = [
         "invalido",
-        jwt.encode({"sub": "1"}, "outro-segredo", algorithm=settings.jwt_algorithm),
-        signed({}),
-        signed({"sub": "abc"}),
+        jwt.encode(
+            {"sub": "1", "exp": future}, "outro-segredo" * 3, algorithm=settings.jwt_algorithm
+        ),
+        signed({"exp": future}),
+        signed({"sub": "abc", "exp": future}),
+        signed({"sub": "1"}),
+        signed({"sub": "1", "exp": datetime.now(UTC) - timedelta(seconds=1)}),
         access_token(999),
     ]
     for token in tokens:

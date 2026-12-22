@@ -57,7 +57,6 @@ Fazer antes dos módulos novos. Com a base vermelha, o agente não separa o erro
 
 ## users: melhorias pendentes
 
-- **Expiração do token:** `access_token` (`app/core/auth.py`) não inclui `exp`, então um token vazado vale para sempre.
 - **Troca de senha** (`PATCH /users/{id}`):
   - Exigir a senha atual quando o usuário troca a própria senha.
   - Invalidar os tokens emitidos antes da troca. Hoje eles continuam válidos.

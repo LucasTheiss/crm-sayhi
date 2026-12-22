@@ -14,6 +14,7 @@ class UserCreate(_LowerEmail):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     company_id: int | None = None
+    role: Literal["user", "admin"] | None = None
 
 
 class UserUpdate(_LowerEmail):
@@ -35,6 +36,7 @@ class UserView(BaseModel):
     name: str
     email: str
     company_id: int | None
+    role: str
 
 
 class TokenView(BaseModel):

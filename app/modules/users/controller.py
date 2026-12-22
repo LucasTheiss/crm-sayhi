@@ -118,7 +118,7 @@ def reset_password(
     check_rate_limit(f"reset:{client_ip(request)}", 20)
     used = consume_token(db, body.token, TokenType.PASSWORD_RESET)
     change_password(db, get_or_404(db, User, used.user_id), body.password)
-    db.commit()
+    commit_or_409(db, "Não foi possível trocar a senha, tente de novo")
 
 
 @controller.get("/me", response_model=UserView)
@@ -138,7 +138,7 @@ def request_email_change(
     if db.scalar(select(User.id).where(User.email == body.email)) is not None:
         raise HTTPException(status_code=409, detail=integrity_detail)
     token = issue_token(db, current, TokenType.EMAIL_CHANGE, new_email=body.email)
-    db.commit()
+    commit_or_409(db, "Não foi possível gerar o link, tente de novo")
     background.add_task(
         send_email,
         body.email,

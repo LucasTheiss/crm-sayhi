@@ -31,9 +31,5 @@ def check_rate_limit(key: str, limit: int) -> None:
         )
 
 
-def reset_rate_limit() -> None:
-    _hits.clear()
-
-
 def client_ip(request: Request) -> str:
     return request.client.host if request.client else "desconhecido"

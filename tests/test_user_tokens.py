@@ -1,10 +1,11 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from httpx import AsyncClient, Response
+from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.main import app
 from app.modules import UserToken
 
 NEW_EMAIL = "novo@example.com"
@@ -75,6 +76,31 @@ async def test_reset_password(
     assert (await client.get("/users/me", headers=user_header)).status_code == 401
     assert (await login(client, "user@example.com", "secret123")).status_code == 401
     assert (await login(client, "user@example.com", "nova12345")).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_forgot_password_answers_before_looking_up_the_email(
+    client: AsyncClient, user_header: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    order: list[str] = []
+
+    async def spy(scope, receive, send) -> None:
+        async def record(message) -> None:
+            await send(message)
+            order.append(message["type"])
+
+        await app(scope, receive, record)
+
+    # procurar antes de responder deixa a resposta mais lenta só para e-mail cadastrado
+    monkeypatch.setattr(
+        "app.modules.users.controller.send_email", lambda *_: order.append("send_email")
+    )
+    monkeypatch.setattr(
+        "app.modules.users.controller.issue_token", lambda *_: order.append("issue_token") or "x"
+    )
+    async with AsyncClient(transport=ASGITransport(app=spy), base_url="http://test") as http:
+        assert (await forgot(http)).status_code == 200
+    assert order == ["http.response.start", "http.response.body", "issue_token", "send_email"]
 
 
 @pytest.mark.asyncio

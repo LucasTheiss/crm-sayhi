@@ -75,7 +75,22 @@ def login(body: LoginBody, request: Request, db: Annotated[Session, Depends(get_
     return TokenView(access_token=access_token(user))
 
 
-# O token vai depois do #: o navegador não manda essa parte ao servidor, nem ao log dele.
+def _send_reset_link(db: Session, email: str) -> None:
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None:
+        return
+    token = issue_token(db, user, TokenType.PASSWORD_RESET)
+    db.commit()  # sem commit_or_409: a resposta já saiu
+    # O token vai depois do #: o navegador não manda essa parte ao servidor, nem ao log dele.
+    send_email(
+        user.email,
+        "Redefinir senha",
+        "Para criar uma nova senha, abra o link em até 1 hora:\n\n"
+        f"{settings.app_url}/reset-password#token={token}\n\n"
+        "Se você não pediu, ignore este e-mail.",
+    )
+
+
 @controller.post("/forgot-password", response_model=MessageView)
 def forgot_password(
     body: ForgotPassword,
@@ -85,18 +100,8 @@ def forgot_password(
 ) -> MessageView:
     check_rate_limit(f"forgot:{client_ip(request)}", 20)
     check_rate_limit(f"forgot:{body.email}", 5)
-    user = db.scalar(select(User).where(User.email == body.email))
-    if user is not None:
-        token = issue_token(db, user, TokenType.PASSWORD_RESET)
-        db.commit()
-        background.add_task(
-            send_email,
-            user.email,
-            "Redefinir senha",
-            "Para criar uma nova senha, abra o link em até 1 hora:\n\n"
-            f"{settings.app_url}/reset-password#token={token}\n\n"
-            "Se você não pediu, ignore este e-mail.",
-        )
+    # Procurar o e-mail só depois da resposta: antes, o tempo revelaria quem tem conta.
+    background.add_task(_send_reset_link, db, body.email)
     return MessageView(detail="Se o e-mail estiver cadastrado, enviaremos o link em instantes")
 
 

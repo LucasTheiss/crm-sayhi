@@ -1,8 +1,7 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.auth import assert_company_access, get_current_user, is_superadmin, require_superadmin
@@ -16,45 +15,49 @@ controller = APIRouter()
 
 integrity_detail = "Erro de integridade, valide dependências"
 
+
 @controller.post("", response_model=CompanyView, status_code=201)
 def create_company(
-        body: CompanyCreate, 
-        db: Annotated[Session, Depends(get_db)], 
-        _: Annotated[User, Depends(require_superadmin)]
-    ) -> Company:
+    body: CompanyCreate,
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(require_superadmin)],
+) -> Company:
     company = Company(name=body.name)
     db.add(company)
     commit_or_409(db, integrity_detail)
     db.refresh(company)
     return company
 
+
 @controller.get("/{company_id}", response_model=CompanyView, status_code=200)
 def get_company(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
-    company_id: int | None = None
+    company_id: int | None = None,
 ) -> Company:
     assert_company_access(current, company_id)
     return get_or_404(db, Company, company_id)
 
+
 @controller.get("", response_model=list[CompanyView], status_code=200)
 def list_companies(
-        db: Annotated[Session, Depends(get_db)],
-        current: Annotated[User, Depends(get_current_user)],
-        company_id: int | None = None,
-    ) -> list[Company]:
+    db: Annotated[Session, Depends(get_db)],
+    current: Annotated[User, Depends(get_current_user)],
+    company_id: int | None = None,
+) -> list[Company]:
     query = select(Company)
     if not is_superadmin(current):
         query = query.where(Company.id == current.company_id)
     return list(db.scalars(query))
 
+
 @controller.patch("/{company_id}", response_model=CompanyView, status_code=200)
 def update_company(
-        company_id: int,
-        body: CompanyUpdate,
-        db: Annotated[Session, Depends(get_db)],
-        _: Annotated[User, Depends(require_superadmin)]
-    ) -> Company:
+    company_id: int,
+    body: CompanyUpdate,
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(require_superadmin)],
+) -> Company:
     company = get_or_404(db, Company, company_id)
     if body.name is not None:
         company.name = body.name
@@ -62,11 +65,12 @@ def update_company(
     db.refresh(company)
     return company
 
+
 @controller.delete("/{company_id}", status_code=204)
 def delete_company(
-        company_id: int,
-        db: Annotated[Session, Depends(get_db)],
-        _: Annotated[User, Depends(require_superadmin)]
-    ) -> None:
+    company_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(require_superadmin)],
+) -> None:
     db.delete(get_or_404(db, Company, company_id))
     commit_or_409(db, integrity_detail)

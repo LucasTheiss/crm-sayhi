@@ -20,12 +20,13 @@ from app.modules.users.view import LoginBody, TokenView, UserCreate, UserUpdate,
 controller = APIRouter()
 integrity_detail: str = "E-mail já cadastrado"
 
+
 @controller.post("", response_model=UserView, status_code=201)
 def create_user(
-    body: UserCreate, 
-    db: Annotated[Session, Depends(get_db)], 
-    current: Annotated[User, Depends(require_admin)]
-    ) -> User:
+    body: UserCreate,
+    db: Annotated[Session, Depends(get_db)],
+    current: Annotated[User, Depends(require_admin)],
+) -> User:
     if body.company_id is not None:
         assert_company_access(current, body.company_id)
         get_or_404(db, Company, body.company_id)
@@ -33,8 +34,12 @@ def create_user(
         raise HTTPException(status_code=400, detail="Campos faltantes na criação do usuário")
     company = current.company_id or body.company_id
     if not is_superadmin(current) and body.role == "admin":
-        raise HTTPException(status_code=403, detail="Sem permissão para criar admins, contate o suporte")
-    user = User(name=body.name, email=body.email, password=body.password, company_id=company, role=body.role)
+        raise HTTPException(
+            status_code=403, detail="Sem permissão para criar admins, contate o suporte"
+        )
+    user = User(
+        name=body.name, email=body.email, password=body.password, company_id=company, role=body.role
+    )
     db.add(user)
     commit_or_409(db, integrity_detail)
     db.refresh(user)
@@ -58,7 +63,7 @@ def me(current: Annotated[User, Depends(get_current_user)]) -> User:
 def list_users(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
-    company_id: int | None = None
+    company_id: int | None = None,
 ) -> list[User]:
     return list_company_scoped(db, current, User, company_id)
 
@@ -113,9 +118,15 @@ def delete_user(
     current: Annotated[User, Depends(require_admin)],
 ) -> None:
     if current.id == user_id:
-        raise HTTPException(status_code=400, detail="Você não pode excluir a própria conta, entre em contato com o suporte")
+        raise HTTPException(
+            status_code=400,
+            detail="Você não pode excluir a própria conta, entre em contato com o suporte",
+        )
     user = get_company_scoped(db, current, User, user_id)
     if user.role == "admin" and not is_superadmin(current):
-        raise HTTPException(status_code=403, detail="Sem permissão para excluir admins, entre em contato com o suporte")
+        raise HTTPException(
+            status_code=403,
+            detail="Sem permissão para excluir admins, entre em contato com o suporte",
+        )
     db.delete(user)
     commit_or_409(db, "Erro de integridade dos dados, valide dependências")

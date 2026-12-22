@@ -28,7 +28,7 @@ def create_company(
     db.refresh(company)
     return company
 
-@controller.get("/{company_id}", response_model=list[CompanyView], status_code=200)
+@controller.get("/{company_id}", response_model=CompanyView, status_code=200)
 def get_company(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
@@ -45,7 +45,7 @@ def list_companies(
     ) -> list[Company]:
     query = select(Company)
     if not is_superadmin(current):
-        query = query.where(Company.company_id == current.company_id)
+        query = query.where(Company.id == current.company_id)
     return list(db.scalars(query))
 
 @controller.patch("/{company_id}", response_model=CompanyView, status_code=200)

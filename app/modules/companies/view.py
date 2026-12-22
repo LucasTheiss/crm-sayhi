@@ -9,7 +9,7 @@ class CompanyView(BaseModel):
     created_at: datetime
 
 class CompanyCreate(BaseModel):
-    name: str = Field(default=None, min_length=1, max_length=255)
+    name: str = Field(min_length=1, max_length=255)
 
 class CompanyUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)

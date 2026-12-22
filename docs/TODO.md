@@ -57,7 +57,6 @@ Fazer antes dos módulos novos. Com a base vermelha, o agente não separa o erro
 
 ## users: melhorias pendentes
 
-- **Superadmin rebaixando a si mesmo:** `PATCH /users/{id}` aceita `role: "user"` na própria conta. Sem outro superadmin, a API não permite desfazer. O `DELETE` já bloqueia a própria conta.
 - **Login** (`POST /users/login`):
   - Rate limit. Hoje não há limite de tentativas.
   - Mesmo tempo de resposta quando o email não existe. Hoje são cerca de 6 ms contra 72 ms, o que revela quais emails estão cadastrados.

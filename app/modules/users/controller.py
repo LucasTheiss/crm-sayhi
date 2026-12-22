@@ -102,6 +102,8 @@ def update_user(
     changes = {k: v for k, v in fields.items() if v is not None}
     if not set(changes) <= _allowed_user_fields(current, user):
         raise HTTPException(status_code=403, detail="Campo não permitido para este usuário")
+    if current.id == user.id and changes.get("role", user.role) != user.role:
+        raise HTTPException(status_code=400, detail="Você não pode mudar o próprio papel")
     if "password" in changes and current.id == user.id:
         if body.current_password is None:
             raise HTTPException(status_code=400, detail="Informe a senha atual")

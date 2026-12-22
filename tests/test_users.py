@@ -318,6 +318,13 @@ async def test_update_authorizations(
         assert denied.status_code == 403, changes
     assert (await get_me(client, user_header))["name"] == "vendedor"
 
+    # superadmin não rebaixa a si mesmo; repetir o papel atual não é mudança
+    path = f"/users/{superadmin['id']}"
+    demoted = await client.patch(path, headers=superadmin_header, json={"role": "user"})
+    assert demoted.status_code == 400
+    kept = await client.patch(path, headers=superadmin_header, json={"role": "admin"})
+    assert kept.json() == superadmin
+
     # superadmin: edita todos os campos
     promoted = await client.patch(
         f"/users/{user['id']}",

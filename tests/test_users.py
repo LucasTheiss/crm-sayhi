@@ -151,7 +151,7 @@ async def test_create_lists_and_hides_password(
 
 @pytest.mark.asyncio
 async def test_duplicate_email(
-    client: AsyncClient, superadmin_header: dict, user_header: dict, test_company: dict
+    client: AsyncClient, superadmin_header: dict, test_company: dict
 ) -> None:
     payload = {
         "name": "Ana",
@@ -162,12 +162,12 @@ async def test_duplicate_email(
     assert (await client.post("/users", headers=superadmin_header, json=payload)).status_code == 201
     assert (await client.post("/users", headers=superadmin_header, json=payload)).status_code == 409
 
-    user = await get_me(client, user_header)
+    superadmin = await get_me(client, superadmin_header)
     updated = await client.patch(
-        f"/users/{user['id']}", headers=user_header, json={"email": "ana@example.com"}
+        f"/users/{superadmin['id']}", headers=superadmin_header, json={"email": "ana@example.com"}
     )
     assert updated.status_code == 409
-    assert await get_me(client, user_header) == user
+    assert await get_me(client, superadmin_header) == superadmin
 
 
 @pytest.mark.asyncio
@@ -268,21 +268,20 @@ async def test_me_update_and_delete(
     updated = await client.patch(
         f"/users/{user_id}",
         json={
-            "email": "Teste2@gmail.com",
             "password": "novasenha123",
             "current_password": "secret123",
         },
         headers=user_header,
     )
     assert updated.status_code == 200
-    assert updated.json()["email"] == "teste2@gmail.com"
+    assert updated.json() == me.json()
 
     old_password = await client.post(
-        "/users/login", json={"email": "teste2@gmail.com", "password": "secret123"}
+        "/users/login", json={"email": "user@example.com", "password": "secret123"}
     )
     assert old_password.status_code == 401
     new_password = await client.post(
-        "/users/login", json={"email": "teste2@gmail.com", "password": "novasenha123"}
+        "/users/login", json={"email": "user@example.com", "password": "novasenha123"}
     )
     assert new_password.status_code == 200
 
@@ -340,7 +339,7 @@ async def test_update_authorizations(
     )
     assert outside.status_code == 404
 
-    for changes in ({"name": "qualquer"}, {"role": "admin"}):
+    for changes in ({"name": "qualquer"}, {"role": "admin"}, {"email": "novo@example.com"}):
         own = await client.patch(f"/users/{user['id']}", headers=user_header, json=changes)
         assert own.status_code == 403, changes
 

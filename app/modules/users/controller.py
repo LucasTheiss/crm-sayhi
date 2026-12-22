@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -11,12 +11,27 @@ from app.core.auth import (
     is_superadmin,
     require_admin,
 )
+from app.core.config import settings
 from app.core.database import get_db
+from app.core.email import send_email
 from app.core.rate_limit import check_rate_limit, client_ip
 from app.core.shared_db import commit_or_409, get_company_scoped, get_or_404, list_company_scoped
 from app.modules.companies.model import Company
+from app.modules.users.enums import TokenType
 from app.modules.users.model import UNKNOWN_USER_HASH, User
-from app.modules.users.view import LoginBody, TokenView, UserCreate, UserUpdate, UserView
+from app.modules.users.service import change_email, change_password, consume_token, issue_token
+from app.modules.users.view import (
+    EmailChangeConfirm,
+    EmailChangeRequest,
+    ForgotPassword,
+    LoginBody,
+    MessageView,
+    ResetPassword,
+    TokenView,
+    UserCreate,
+    UserUpdate,
+    UserView,
+)
 
 controller = APIRouter()
 integrity_detail: str = "E-mail já cadastrado"
@@ -60,8 +75,84 @@ def login(body: LoginBody, request: Request, db: Annotated[Session, Depends(get_
     return TokenView(access_token=access_token(user))
 
 
+# O token vai depois do #: o navegador não manda essa parte ao servidor, nem ao log dele.
+@controller.post("/forgot-password", response_model=MessageView)
+def forgot_password(
+    body: ForgotPassword,
+    request: Request,
+    background: BackgroundTasks,
+    db: Annotated[Session, Depends(get_db)],
+) -> MessageView:
+    check_rate_limit(f"forgot:{client_ip(request)}", 20)
+    check_rate_limit(f"forgot:{body.email}", 5)
+    user = db.scalar(select(User).where(User.email == body.email))
+    if user is not None:
+        token = issue_token(db, user, TokenType.PASSWORD_RESET)
+        db.commit()
+        background.add_task(
+            send_email,
+            user.email,
+            "Redefinir senha",
+            "Para criar uma nova senha, abra o link em até 1 hora:\n\n"
+            f"{settings.app_url}/reset-password#token={token}\n\n"
+            "Se você não pediu, ignore este e-mail.",
+        )
+    return MessageView(detail="Se o e-mail estiver cadastrado, enviaremos o link em instantes")
+
+
+@controller.post("/reset-password", status_code=204)
+def reset_password(
+    body: ResetPassword, request: Request, db: Annotated[Session, Depends(get_db)]
+) -> None:
+    check_rate_limit(f"reset:{client_ip(request)}", 20)
+    used = consume_token(db, body.token, TokenType.PASSWORD_RESET)
+    change_password(db, get_or_404(db, User, used.user_id), body.password)
+    db.commit()
+
+
 @controller.get("/me", response_model=UserView)
 def me(current: Annotated[User, Depends(get_current_user)]) -> User:
+    return current
+
+
+@controller.post("/me/email/change-request", response_model=MessageView)
+def request_email_change(
+    body: EmailChangeRequest,
+    background: BackgroundTasks,
+    db: Annotated[Session, Depends(get_db)],
+    current: Annotated[User, Depends(get_current_user)],
+) -> MessageView:
+    check_rate_limit(f"email-change:{current.id}", 5)
+    if not current.verify_password(body.current_password):
+        raise HTTPException(status_code=400, detail="Senha atual incorreta")
+    if db.scalar(select(User.id).where(User.email == body.email)) is not None:
+        raise HTTPException(status_code=409, detail=integrity_detail)
+    token = issue_token(db, current, TokenType.EMAIL_CHANGE, new_email=body.email)
+    db.commit()
+    background.add_task(
+        send_email,
+        body.email,
+        "Confirmar novo e-mail",
+        "Para confirmar este e-mail na sua conta, abra o link em até 1 hora:\n\n"
+        f"{settings.app_url}/confirm-email#token={token}\n\n"
+        "Se você não pediu, ignore este e-mail.",
+    )
+    return MessageView(detail="Enviamos um link de confirmação para o novo e-mail")
+
+
+@controller.post("/me/email/confirm", response_model=UserView)
+def confirm_email_change(
+    body: EmailChangeConfirm,
+    db: Annotated[Session, Depends(get_db)],
+    current: Annotated[User, Depends(get_current_user)],
+) -> User:
+    check_rate_limit(f"email-confirm:{current.id}", 20)
+    used = consume_token(db, body.token, TokenType.EMAIL_CHANGE)
+    if used.user_id != current.id or used.new_email is None:
+        raise HTTPException(status_code=400, detail="Link de outra conta, entre com a conta certa")
+    change_email(db, current, used.new_email)
+    commit_or_409(db, integrity_detail)
+    db.refresh(current)
     return current
 
 
@@ -90,7 +181,7 @@ def _allowed_user_fields(current: User, target: User) -> frozenset[str]:
     if is_superadmin(current):
         return ALL_USER_FIELDS
     if current.id == target.id:
-        return frozenset({"email", "password"})
+        return frozenset({"password"})  # e-mail só por /me/email/change-request
     if current.role == "admin":
         return frozenset({"name"})
     raise HTTPException(status_code=403, detail="Sem permissão para editar este usuário")
@@ -116,10 +207,13 @@ def update_user(
         if not user.verify_password(body.current_password):
             raise HTTPException(status_code=400, detail="Senha atual incorreta")
     password = changes.pop("password", None)
+    email = changes.pop("email", None)
     for field, value in changes.items():
         setattr(user, field, value)
     if password is not None:
-        user.set_password(password)
+        change_password(db, user, password)
+    if email is not None:
+        change_email(db, user, email)
     commit_or_409(db, integrity_detail)
     db.refresh(user)
     return user

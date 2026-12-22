@@ -31,6 +31,28 @@ class LoginBody(_LowerEmail):
     password: str
 
 
+class EmailChangeRequest(_LowerEmail):
+    email: EmailStr
+    current_password: str = Field(max_length=128)
+
+
+class EmailChangeConfirm(BaseModel):
+    token: str = Field(max_length=100)
+
+
+class ForgotPassword(_LowerEmail):
+    email: EmailStr
+
+
+class ResetPassword(BaseModel):
+    token: str = Field(max_length=100)
+    password: str = Field(min_length=8, max_length=128)
+
+
+class MessageView(BaseModel):
+    detail: str
+
+
 class UserView(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

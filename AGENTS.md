@@ -79,7 +79,7 @@ A `main` tem erros antigos de ruff e mypy, listados em `docs/TODO.md`: não some
 ## Sempre
 
 - Dado de negócio só sai filtrado pela empresa do usuário. De outra empresa: 404.
-- Toda rota exige usuário, menos `/health` e `/users/login`.
+- Toda rota exige usuário, menos `/health`, `/users/login`, `/users/forgot-password` e `/users/reset-password`.
 - `.env`, senha e token não vão para log, commit nem resumo.
 - Peça aprovação antes de: dependência nova, mudança em `docs/database.md`, apagar o que você não criou.
 - Commit direto na `main`, um assunto por vez, Conventional Commits em pt-BR, sem `Co-Authored-By` nem menção a IA. Num worktree criado pela ferramenta, commit na branch dele e comando de merge no resumo. Push só quando pedido.

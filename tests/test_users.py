@@ -42,13 +42,15 @@ async def test_bad_login(client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
-async def test_invalid_tokens(client: AsyncClient) -> None:
+async def test_invalid_tokens(client: AsyncClient, superadmin_header: dict) -> None:
     def signed(payload: dict) -> str:
         return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
     assert (await client.get("/users/me")).status_code == 401
 
     future = datetime.now(UTC) + timedelta(hours=1)
+    valid = superadmin_header["Authorization"].removeprefix("Bearer ")
+    mark = jwt.decode(valid, options={"verify_signature": False})["pwd"]
     tokens = [
         "invalido",
         jwt.encode(
@@ -56,9 +58,10 @@ async def test_invalid_tokens(client: AsyncClient) -> None:
         ),
         signed({"exp": future}),
         signed({"sub": "abc", "exp": future}),
-        signed({"sub": "1"}),
-        signed({"sub": "1", "exp": datetime.now(UTC) - timedelta(seconds=1)}),
-        access_token(999),
+        signed({"sub": "1", "pwd": mark}),
+        signed({"sub": "1", "pwd": mark, "exp": datetime.now(UTC) - timedelta(seconds=1)}),
+        access_token(User(id=999, password="secret123")),
+        signed({"sub": "1", "exp": future}),
     ]
     for token in tokens:
         me = await client.get("/users/me", headers={"Authorization": f"Bearer {token}"})
@@ -221,7 +224,11 @@ async def test_me_update_and_delete(
 
     updated = await client.patch(
         f"/users/{user_id}",
-        json={"email": "Teste2@gmail.com", "password": "novasenha123"},
+        json={
+            "email": "Teste2@gmail.com",
+            "password": "novasenha123",
+            "current_password": "secret123",
+        },
         headers=user_header,
     )
     assert updated.status_code == 200
@@ -236,10 +243,39 @@ async def test_me_update_and_delete(
     )
     assert new_password.status_code == 200
 
+    # a troca de senha derruba o token antigo
+    assert (await client.get("/users/me", headers=user_header)).status_code == 401
+    user_header = {"Authorization": f"Bearer {new_password.json()['access_token']}"}
+
     assert (await client.delete(f"/users/{user_id}", headers=user_header)).status_code == 403
     assert (await client.delete(f"/users/{user_id}", headers=superadmin_header)).status_code == 204
     assert (await client.get(f"/users/{user_id}", headers=superadmin_header)).status_code == 404
     assert (await client.get("/users/me", headers=user_header)).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_password_change(
+    client: AsyncClient, superadmin_header: dict, user_header: dict
+) -> None:
+    user = await get_me(client, user_header)
+    superadmin = await get_me(client, superadmin_header)
+
+    # na própria conta, inclusive a do superadmin, a senha atual é obrigatória
+    for headers, target in ((user_header, user), (superadmin_header, superadmin)):
+        for extra in ({}, {"current_password": None}, {"current_password": "senhaerrada"}):
+            denied = await client.patch(
+                f"/users/{target['id']}", headers=headers, json={"password": "nova12345", **extra}
+            )
+            assert denied.status_code == 400, (target["email"], extra)
+        assert (await client.get("/users/me", headers=headers)).json() == target
+
+    # superadmin troca a senha de outra conta sem a atual, e o token dela cai
+    changed = await client.patch(
+        f"/users/{user['id']}", headers=superadmin_header, json={"password": "nova12345"}
+    )
+    assert changed.status_code == 200
+    assert (await client.get("/users/me", headers=user_header)).status_code == 401
+    assert (await client.get("/users/me", headers=superadmin_header)).status_code == 200
 
 
 @pytest.mark.asyncio

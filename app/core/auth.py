@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from typing import Annotated
 
 import jwt
@@ -14,8 +15,17 @@ _bearer = HTTPBearer(auto_error=False)
 TOKEN_TTL = timedelta(hours=12)
 
 
-def access_token(user_id: int) -> str:
-    payload = {"sub": str(user_id), "exp": datetime.now(UTC) + TOKEN_TTL}
+def _password_mark(user: User) -> str:
+    # muda a cada troca de senha, então derruba os tokens emitidos antes dela
+    return sha256(user.password_hash.encode()).hexdigest()[:16]
+
+
+def access_token(user: User) -> str:
+    payload = {
+        "sub": str(user.id),
+        "pwd": _password_mark(user),
+        "exp": datetime.now(UTC) + TOKEN_TTL,
+    }
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
@@ -37,7 +47,7 @@ def get_current_user(
     except (jwt.PyJWTError, KeyError, ValueError):
         raise HTTPException(status_code=401, detail="Token inválido") from None
     user = db.get(User, user_id)
-    if user is None:
+    if user is None or payload.get("pwd") != _password_mark(user):
         raise HTTPException(status_code=401, detail="Token inválido")
     return user
 

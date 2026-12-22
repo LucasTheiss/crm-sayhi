@@ -51,7 +51,7 @@ def login(body: LoginBody, db: Annotated[Session, Depends(get_db)]) -> TokenView
     user = db.scalar(select(User).where(User.email == body.email))
     if user is None or not user.verify_password(body.password):
         raise HTTPException(status_code=401, detail="E-mail ou senha inválidos")
-    return TokenView(access_token=access_token(user.id))
+    return TokenView(access_token=access_token(user))
 
 
 @controller.get("/me", response_model=UserView)
@@ -98,9 +98,15 @@ def update_user(
     current: Annotated[User, Depends(get_current_user)],
 ) -> User:
     user = get_company_scoped(db, current, User, user_id)
-    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
+    fields = body.model_dump(exclude_unset=True, exclude={"current_password"})
+    changes = {k: v for k, v in fields.items() if v is not None}
     if not set(changes) <= _allowed_user_fields(current, user):
         raise HTTPException(status_code=403, detail="Campo não permitido para este usuário")
+    if "password" in changes and current.id == user.id:
+        if body.current_password is None:
+            raise HTTPException(status_code=400, detail="Informe a senha atual")
+        if not user.verify_password(body.current_password):
+            raise HTTPException(status_code=400, detail="Senha atual incorreta")
     password = changes.pop("password", None)
     for field, value in changes.items():
         setattr(user, field, value)

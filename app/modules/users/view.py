@@ -22,6 +22,7 @@ class UserUpdate(_LowerEmail):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     email: EmailStr | None = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
+    current_password: str | None = Field(default=None, max_length=128)  # só na própria conta
     role: Literal["admin", "user"] | None = None
 
 

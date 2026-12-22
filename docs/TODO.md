@@ -23,3 +23,17 @@
 - `app/modules/users/service.py` (novo): geração e validação de token, troca de email e de senha.
 - `app/core/email.py` (novo): envio de email, infraestrutura compartilhada.
 - `alembic/versions/`: migration da tabela de tokens.
+
+## users: melhorias pendentes
+
+- **Segredo JWT no Docker:** `docker-compose.yml` não passa `JWT_SECRET`, então a API usa o padrão público `dev-only-change-me`. Quem conhece esse valor consegue forjar token de superadmin.
+  - Passar `JWT_SECRET` no compose e impedir que a API suba com o valor padrão.
+- **Expiração do token:** `access_token` (`app/core/auth.py`) não inclui `exp`, então um token vazado vale para sempre.
+- **Troca de senha** (`PATCH /users/{id}`):
+  - Exigir a senha atual quando o usuário troca a própria senha.
+  - Invalidar os tokens emitidos antes da troca. Hoje eles continuam válidos.
+- **Superadmin rebaixando a si mesmo:** `PATCH /users/{id}` aceita `role: "user"` na própria conta. Sem outro superadmin, a API não permite desfazer. O `DELETE` já bloqueia a própria conta.
+- **Login** (`POST /users/login`):
+  - Rate limit. Hoje não há limite de tentativas.
+  - Mesmo tempo de resposta quando o email não existe. Hoje são cerca de 6 ms contra 72 ms, o que revela quais emails estão cadastrados.
+- **Tipagem:** tornar `get_or_404`, `get_company_scoped` e `list_company_scoped` genéricos (`[T: Base]`). Isso remove os 6 erros do `mypy` em `users/controller.py`.

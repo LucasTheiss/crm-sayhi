@@ -39,4 +39,4 @@ Pergunte antes de escolher.
 - Superadmin nas telas: a lista vem com todas as empresas e criar pede `company_id`. Falta decidir se há seletor de empresa.
 - `is_main` do funil: um só por empresa?
 - Paginação das listas. Hoje nenhuma pagina.
-- Como o frontend é servido em produção e quem atende `/api`.
+- Como o frontend é servido em produção e quem atende `/api`. Com proxy na frente, o uvicorn precisa de `--forwarded-allow-ips`; sem isso todos chegam com o mesmo IP e dividem o limite de tentativas de login.

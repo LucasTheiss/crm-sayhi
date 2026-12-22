@@ -15,7 +15,6 @@ Fazer antes dos módulos novos. Com a base vermelha, o agente não separa o erro
 
 ## banco: divergências
 
-- `list_company_scoped` não tem `ORDER BY`: a ordem da lista pode mudar entre chamadas.
 - A FK de `users.company_id` foi criada sem nome em `f496830961fe`, e o downgrade dessa migration quebra.
 - `created_at` de `users` e `companies` não tem fuso.
 

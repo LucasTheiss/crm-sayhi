@@ -1,7 +1,7 @@
 from typing import Protocol, runtime_checkable
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -50,7 +50,7 @@ def list_company_scoped[T: Base](
         query = query.where(column == current.company_id)
     elif company_id is not None:
         query = query.where(column == company_id)
-    return list(db.scalars(query))
+    return list(db.scalars(query.order_by(*inspect(model).primary_key)))
 
 
 def assert_company_scoped(model: type[Base]) -> None:

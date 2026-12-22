@@ -45,7 +45,7 @@ def list_companies(
     current: Annotated[User, Depends(get_current_user)],
     company_id: int | None = None,
 ) -> list[Company]:
-    query = select(Company)
+    query = select(Company).order_by(Company.id)
     if not is_superadmin(current):
         query = query.where(Company.id == current.company_id)
     return list(db.scalars(query))

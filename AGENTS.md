@@ -71,10 +71,8 @@ Modo padrão para todo código; se não estiver ativo, acione a skill `ponytail:
 Gates:
 
 - Python: `uv run ruff check --fix <arquivos>`, `uv run ruff format <arquivos>`, `uv run mypy <pastas que você mudou>`, `uv run pytest`
-- Migration: `uv run alembic heads` (uma só) e `uv run alembic upgrade head --sql` (não precisa de banco)
+- Migration: `uv run alembic heads` (uma só) e `uv run alembic upgrade head --sql` (não precisa de banco); com banco, `uv run alembic check`
 - Frontend: em `frontend/`, `npm run build`
-
-A `main` tem erros antigos de ruff e mypy, listados em `docs/TODO.md`: não some novos.
 
 ## Sempre
 

@@ -1,22 +1,8 @@
 # TODO
 
-## gates: zerar os erros antigos
-
-Fazer antes dos módulos novos. Com a base vermelha, o agente não separa o erro dele do que já existia, e o CI roda os mesmos comandos.
-
-- `app/modules/tasks/controller.py` e `view.py` são rascunho com erro de sintaxe. Enquanto existirem assim, `uv run mypy` para neles e não checa o resto.
-- `uv run ruff check .`: 15 erros, em `tasks`, `users`, `companies` e `core/shared_db.py`. `uv run ruff format .`: 10 arquivos fora do formato.
-- `mypy` sem `tasks`: 6 erros:
-  - `core/shared_db.py`: `Base` não tem `company_id` (3).
-  - `companies/controller.py`: `get_company` declara `company_id: int | None`, e é parâmetro de rota obrigatório (2).
-  - `users/model.py`: `__init__` sem anotação em `**kwargs` (1).
-- CI sem Postgres: nada pega migration diferente do model. Num teste do index, um agente declarou `JSONB` no model e criou coluna `JSON`. Subir um Postgres no job e rodar `uv run alembic upgrade head` e `uv run alembic check`.
-- Zerou: apague o aviso sobre erros antigos no `AGENTS.md` e ligue um hook `PostToolUse` com `ruff format` em `.claude/settings.json`, para a formatação não depender do agente.
-
 ## banco: divergências
 
-- A FK de `users.company_id` foi criada sem nome em `f496830961fe`, e o downgrade dessa migration quebra.
-- `created_at` de `users` e `companies` não tem fuso.
+- A FK de `users.company_id` foi criada sem nome em `f496830961fe`, e o downgrade dessa migration quebra. Só se resolve editando ela (`drop_constraint("users_company_id_fkey", ...)`), e a regra proíbe editar migration que está na `main`: falta o dono do projeto liberar a exceção.
 
 ## frontend: antes da primeira tela
 

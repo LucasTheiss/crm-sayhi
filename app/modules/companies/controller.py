@@ -31,9 +31,9 @@ def create_company(
 
 @controller.get("/{company_id}", response_model=CompanyView, status_code=200)
 def get_company(
+    company_id: int,
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
-    company_id: int | None = None,
 ) -> Company:
     assert_company_access(current, company_id)
     return get_or_404(db, Company, company_id)

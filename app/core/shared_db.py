@@ -34,7 +34,7 @@ def get_company_scoped[T: Base](
 ) -> T:
     assert_company_scoped(model)
     obj = get_or_404(db, model, target)
-    assert_company_access(current, obj.company_id)
+    assert_company_access(current, getattr(obj, "company_id"))
     return obj
 
 
@@ -42,13 +42,14 @@ def list_company_scoped[T: Base](
     db: Session, current: User, model: type[T], company_id: int | None = None
 ) -> list[T]:
     assert_company_scoped(model)
+    column = getattr(model, "company_id")  # Base não declara a coluna
     query = select(model)
     if not is_superadmin(current):
         if company_id is not None and company_id != current.company_id:
             raise HTTPException(status_code=404, detail="Registro não encontrado")
-        query = query.where(current.company_id == model.company_id)
+        query = query.where(column == current.company_id)
     elif company_id is not None:
-        query = query.where(model.company_id == company_id)
+        query = query.where(column == company_id)
     return list(db.scalars(query))
 
 

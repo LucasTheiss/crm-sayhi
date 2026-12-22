@@ -1,2 +1,5 @@
-class TaskCreate():
-    company_id: int = Field()
+from pydantic import BaseModel
+
+
+class TaskView(BaseModel):
+    id: int

@@ -1,6 +1,7 @@
-from enum import Enum
+from enum import StrEnum
 
-class TaskType(str, Enum):
+
+class TaskType(StrEnum):
     CALL = "call"
     MEETING = "meeting"
     FOLLOW_UP = "follow_up"

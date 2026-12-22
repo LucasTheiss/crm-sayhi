@@ -1,5 +1,6 @@
 import secrets
 from datetime import datetime
+from typing import Any
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
@@ -18,7 +19,7 @@ UNKNOWN_USER_HASH = _hasher.hash(secrets.token_urlsafe())
 class User(Base):
     __tablename__ = "users"
 
-    def __init__(self, *, password: str | None = None, **kwargs):
+    def __init__(self, *, password: str | None = None, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         if password is not None:
             self.set_password(password)

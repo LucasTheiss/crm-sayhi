@@ -2,8 +2,6 @@
 
 ## users: change email e forgot password
 
-- **Testes automatizados para users com cobertura integral de código**
-
 - **Change email:** `POST /users/me/email/change-request` (novo email + senha atual).
   - Envia link de confirmação para o **novo** email. A troca só vale após confirmação.
   - Token aleatório (`secrets`), guardado só como hash, uso único, expira em 1h.

@@ -1,33 +1,90 @@
+from datetime import datetime
+
+import jwt
 import pytest
 from httpx import AsyncClient
+from sqlalchemy.orm import Session
 
-base_company = 1
+from app.core.auth import access_token
+from app.core.config import settings
+from app.modules import Contact, Lead, Task, User
+from app.modules.tasks.enums import TaskType
 
-@pytest.fixture
-async def superadmin_header(client: AsyncClient) -> dict:
-    global admin_headers
-    login = await client.post(
-            "/users/login",
-            json={"email": "teste@gmail.com", "password": "senha123"},
-        )
-    token = login.json()["access_token"]
 
-    return {"Authorization": f"Bearer {token}"}
+async def get_me(client: AsyncClient, headers: dict) -> dict:
+    return (await client.get("/users/me", headers=headers)).json()
 
-@pytest.mark.asyncio
-async def test_create_lists_and_hides_password(client: AsyncClient, superadmin_header: dict) -> None:
+
+async def create_user(client: AsyncClient, headers: dict, **fields) -> dict:
     created = await client.post(
         "/users",
-        headers=superadmin_header,
-        json={"name": "Ana", "email": "Ana@Example.com", "password": "secret123", "company_id": base_company},
+        headers=headers,
+        json={"name": "Ana", "email": "ana@example.com", "password": "secret123", **fields},
     )
     assert created.status_code == 201
-    body = created.json()
+    return created.json()
+
+
+@pytest.mark.asyncio
+async def test_bad_login(client: AsyncClient) -> None:
+    wrong = await client.post(
+        "/users/login",
+        json={"email": "teste@gmail.com", "password": "senhaerrada"},
+    )
+    assert wrong.status_code == 401
+
+    unknown = await client.post(
+        "/users/login",
+        json={"email": "naoexiste@gmail.com", "password": "senha123"},
+    )
+    assert unknown.status_code == 401
+    assert unknown.json() == wrong.json()
+
+
+@pytest.mark.asyncio
+async def test_invalid_tokens(client: AsyncClient) -> None:
+    def signed(payload: dict) -> str:
+        return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+    assert (await client.get("/users/me")).status_code == 401
+
+    tokens = [
+        "invalido",
+        jwt.encode({"sub": "1"}, "outro-segredo", algorithm=settings.jwt_algorithm),
+        signed({}),
+        signed({"sub": "abc"}),
+        access_token(999),
+    ]
+    for token in tokens:
+        me = await client.get("/users/me", headers={"Authorization": f"Bearer {token}"})
+        assert me.status_code == 401, token
+
+
+def test_password_is_optional_on_model() -> None:
+    user = User(name="Ana", email="ana@example.com")
+    assert user.password_hash is None
+
+    user.set_password("secret123")
+    assert user.verify_password("secret123")
+    assert not user.verify_password("senhaerrada")
+
+    user.password_hash = "hash invalido"
+    assert not user.verify_password("secret123")
+
+
+@pytest.mark.asyncio
+async def test_create_lists_and_hides_password(
+    client: AsyncClient, superadmin_header: dict, test_company: dict
+) -> None:
+    body = await create_user(
+        client, superadmin_header, email="Ana@Example.com", company_id=test_company["id"]
+    )
     assert body["email"] == "ana@example.com"
     assert "password" not in body
     assert "password_hash" not in body
-    assert "secret123" not in body
-    assert body["company_id"] == 1
+    assert "secret123" not in body.values()
+    assert body["company_id"] == test_company["id"]
+    assert body["role"] == "user"
 
     login = await client.post(
         "/users/login",
@@ -42,43 +99,253 @@ async def test_create_lists_and_hides_password(client: AsyncClient, superadmin_h
 
 
 @pytest.mark.asyncio
-async def test_duplicate_email(client: AsyncClient, superadmin_header: dict) -> None:
-    payload = {"name": "Ana", "email": "ana@example.com", "password": "secret123", "company_id": base_company}
+async def test_duplicate_email(
+    client: AsyncClient, superadmin_header: dict, user_header: dict, test_company: dict
+) -> None:
+    payload = {
+        "name": "Ana",
+        "email": "ana@example.com",
+        "password": "secret123",
+        "company_id": test_company["id"],
+    }
     assert (await client.post("/users", headers=superadmin_header, json=payload)).status_code == 201
     assert (await client.post("/users", headers=superadmin_header, json=payload)).status_code == 409
 
-
-@pytest.mark.asyncio
-async def test_bad_login(client: AsyncClient) -> None:
-    wrong = await client.post(
-        "/users/login",
-        json={"email": "teste@gmail.com", "password": "senhaerrada"},
+    user = await get_me(client, user_header)
+    updated = await client.patch(
+        f"/users/{user['id']}", headers=user_header, json={"email": "ana@example.com"}
     )
-    assert wrong.status_code == 401
+    assert updated.status_code == 409
+    assert await get_me(client, user_header) == user
 
 
 @pytest.mark.asyncio
-async def test_me_update_and_delete(client: AsyncClient) -> None:
-    created = await client.post(
-        "/users",
-        json={"name": "Ana", "email": "ana@example.com", "password": "secret123"},
-    )
-    user_id = created.json()["id"]
-    assert (await client.get("/users/me")).status_code == 401
+async def test_superadmin_create_requires_existing_company(
+    client: AsyncClient, superadmin_header: dict
+) -> None:
+    payload = {"name": "Ana", "email": "ana@example.com", "password": "secret123"}
 
-    login = await client.post(
-        "/users/login",
-        json={"email": "ana@example.com", "password": "secret123"},
-    )
-    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    missing = await client.post("/users", headers=superadmin_header, json=payload)
+    assert missing.status_code == 400
 
-    me = await client.get("/users/me", headers=headers)
+    unknown = await client.post(
+        "/users", headers=superadmin_header, json={**payload, "company_id": 999}
+    )
+    assert unknown.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_create_authorizations(
+    client: AsyncClient,
+    admin_header: dict,
+    user_header: dict,
+    test_company: dict,
+    other_company: dict,
+) -> None:
+    # admin cria na própria empresa, com ou sem company_id
+    created = await create_user(client, admin_header)
+    assert created["role"] == "user"
+    assert created["company_id"] == test_company["id"]
+
+    created = await create_user(
+        client, admin_header, email="bia@example.com", company_id=test_company["id"], role="user"
+    )
+    assert created["company_id"] == test_company["id"]
+
+    payload = {"name": "Leo", "email": "leo@example.com", "password": "secret123"}
+
+    # admin não cria em outra empresa nem cria outro admin
+    outside = await client.post(
+        "/users", headers=admin_header, json={**payload, "company_id": other_company["id"]}
+    )
+    assert outside.status_code == 404
+
+    new_admin = await client.post("/users", headers=admin_header, json={**payload, "role": "admin"})
+    assert new_admin.status_code == 403
+
+    # user não cria ninguém
+    assert (await client.post("/users", headers=user_header, json=payload)).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_list_and_get_are_company_scoped(
+    client: AsyncClient,
+    superadmin_header: dict,
+    user_header: dict,
+    test_company: dict,
+    other_company: dict,
+) -> None:
+    superadmin = await get_me(client, superadmin_header)
+    user = await get_me(client, user_header)
+    outsider = await create_user(client, superadmin_header, company_id=other_company["id"])
+
+    # superadmin vê todas as empresas e pode filtrar
+    listed = await client.get("/users", headers=superadmin_header)
+    assert {u["id"] for u in listed.json()} == {superadmin["id"], user["id"], outsider["id"]}
+
+    filtered = await client.get(
+        f"/users?company_id={other_company['id']}", headers=superadmin_header
+    )
+    assert filtered.json() == [outsider]
+    assert (
+        await client.get(f"/users/{outsider['id']}", headers=superadmin_header)
+    ).json() == outsider
+
+    # user só vê a própria empresa
+    own = await client.get(f"/users?company_id={test_company['id']}", headers=user_header)
+    assert own.json() == [user]
+    assert (await client.get(f"/users/{user['id']}", headers=user_header)).json() == user
+
+    for path in (
+        f"/users?company_id={other_company['id']}",
+        f"/users/{outsider['id']}",
+        "/users/999",
+    ):
+        assert (await client.get(path, headers=user_header)).status_code == 404, path
+
+
+@pytest.mark.asyncio
+async def test_me_update_and_delete(
+    client: AsyncClient, superadmin_header: dict, user_header: dict
+) -> None:
+    me = await client.get("/users/me", headers=user_header)
     assert me.status_code == 200
-    assert me.json()["name"] == "Ana"
+    assert me.json()["name"] == "user"
 
-    updated = await client.patch(f"/users/{user_id}", json={"name": "Ana Souza"}, headers=headers)
+    user_id = me.json()["id"]
+
+    updated = await client.patch(
+        f"/users/{user_id}",
+        json={"email": "Teste2@gmail.com", "password": "novasenha123"},
+        headers=user_header,
+    )
     assert updated.status_code == 200
-    assert updated.json()["name"] == "Ana Souza"
+    assert updated.json()["email"] == "teste2@gmail.com"
 
-    assert (await client.delete(f"/users/{user_id}", headers=headers)).status_code == 204
-    assert (await client.get(f"/users/{user_id}", headers=headers)).status_code == 404
+    old_password = await client.post(
+        "/users/login", json={"email": "teste2@gmail.com", "password": "secret123"}
+    )
+    assert old_password.status_code == 401
+    new_password = await client.post(
+        "/users/login", json={"email": "teste2@gmail.com", "password": "novasenha123"}
+    )
+    assert new_password.status_code == 200
+
+    assert (await client.delete(f"/users/{user_id}", headers=user_header)).status_code == 403
+    assert (await client.delete(f"/users/{user_id}", headers=superadmin_header)).status_code == 204
+    assert (await client.get(f"/users/{user_id}", headers=superadmin_header)).status_code == 404
+    assert (await client.get("/users/me", headers=user_header)).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_update_authorizations(
+    client: AsyncClient, superadmin_header: dict, admin_header: dict, user_header: dict
+) -> None:
+    superadmin = await get_me(client, superadmin_header)
+    admin = await get_me(client, admin_header)
+    user = await get_me(client, user_header)
+
+    # user: não edita colegas, não enxerga fora da empresa e não muda o próprio nome ou role
+    forbidden = await client.patch(
+        f"/users/{admin['id']}", headers=user_header, json={"name": "qualquer"}
+    )
+    assert forbidden.status_code == 403
+
+    outside = await client.patch(
+        f"/users/{superadmin['id']}", headers=user_header, json={"name": "qualquer"}
+    )
+    assert outside.status_code == 404
+
+    for changes in ({"name": "qualquer"}, {"role": "admin"}):
+        own = await client.patch(f"/users/{user['id']}", headers=user_header, json=changes)
+        assert own.status_code == 403, changes
+
+    # admin: só edita o nome dos usuários da empresa
+    renamed = await client.patch(
+        f"/users/{user['id']}", headers=admin_header, json={"name": "vendedor"}
+    )
+    assert renamed.status_code == 200
+    assert renamed.json() == {**user, "name": "vendedor"}
+
+    for changes in (
+        {"password": "novasenha123"},
+        {"email": "novo@example.com"},
+        {"role": "admin"},
+        {"name": "outro", "role": "admin"},
+    ):
+        denied = await client.patch(f"/users/{user['id']}", headers=admin_header, json=changes)
+        assert denied.status_code == 403, changes
+    assert (await get_me(client, user_header))["name"] == "vendedor"
+
+    # superadmin: edita todos os campos
+    promoted = await client.patch(
+        f"/users/{user['id']}",
+        headers=superadmin_header,
+        json={"name": "gerente", "email": "gerente@example.com", "role": "admin"},
+    )
+    assert promoted.status_code == 200
+    assert promoted.json() == {
+        **user,
+        "name": "gerente",
+        "email": "gerente@example.com",
+        "role": "admin",
+    }
+
+
+@pytest.mark.asyncio
+async def test_delete_authorizations(
+    client: AsyncClient,
+    superadmin_header: dict,
+    admin_header: dict,
+    user_header: dict,
+    test_company: dict,
+    other_company: dict,
+) -> None:
+    admin = await get_me(client, admin_header)
+    user = await get_me(client, user_header)
+    other_admin = await create_user(
+        client, superadmin_header, company_id=test_company["id"], role="admin"
+    )
+    outsider = await create_user(
+        client, superadmin_header, email="bia@example.com", company_id=other_company["id"]
+    )
+
+    for target, status in (
+        (admin["id"], 400),
+        (other_admin["id"], 403),
+        (outsider["id"], 404),
+        (999, 404),
+        (user["id"], 204),
+    ):
+        deleted = await client.delete(f"/users/{target}", headers=admin_header)
+        assert deleted.status_code == status, target
+
+    deleted = await client.delete(f"/users/{other_admin['id']}", headers=superadmin_header)
+    assert deleted.status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_delete_user_with_tasks(
+    client: AsyncClient, db: Session, superadmin_header: dict, user_header: dict
+) -> None:
+    user = await get_me(client, user_header)
+    db.add_all([Lead(id=1), Contact(id=1)])
+    db.flush()
+    db.add(
+        Task(
+            company_id=user["company_id"],
+            lead_id=1,
+            contact_id=1,
+            responsible_user_id=user["id"],
+            type=TaskType.CALL,
+            text="Ligar",
+            due_at=datetime(2026, 12, 31),
+            is_completed=False,
+            result="",
+        )
+    )
+    db.commit()
+
+    deleted = await client.delete(f"/users/{user['id']}", headers=superadmin_header)
+    assert deleted.status_code == 409
+    assert (await client.get("/users/me", headers=user_header)).status_code == 200

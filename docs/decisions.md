@@ -1,0 +1,42 @@
+# Decisões
+
+Uma linha por decisão. Para mudar, edite a linha e explique no commit. Agente que precisou decidir algo fora daqui propõe a linha no resumo da tarefa.
+
+## Valem
+
+| Decisão | Por quê |
+|---|---|
+| Modelo Kommo: `Lead` é o negócio, `Contact` a pessoa, `Company` o tenant. Sem empresa-cliente na fase 1 | Menor modelo que reproduz o Kommo; empresa-cliente entra depois como tabela e FK opcional |
+| `tasks`, `history` e `taggings` ligam a lead ou contato por duas FKs e um CHECK | Mantém FK de verdade; tabela polimórfica não tem |
+| Fase 1 sem automação, caixa de entrada, relatório nem permissão fina | Escopo aprovado em `docs/database.md` |
+| Monolito modular: `model`, `view`, `controller` por módulo, sem repository | É o que o código faz; o acesso ao banco já está nos helpers de `app/core/shared_db.py` |
+| API síncrona (`def` e `Session`) | `async def` com `Session` síncrona trava o event loop |
+| Testes em SQLite na memória | Rodam sem Docker. Testcontainers está instalado para o que só existir no Postgres |
+
+## Padrão proposto
+
+Escolhidos na criação do index para nenhum agente decidir sozinho. Siga; o dono do projeto pode trocar qualquer um.
+
+| Padrão | Por quê |
+|---|---|
+| Data e hora com fuso, `DateTime(timezone=True)` | Sem fuso, API em UTC e navegador no Brasil mostram 3 horas de diferença |
+| Enum grava o valor (`call`) | É o que `docs/database.md` descreve; o SQLAlchemy grava o nome (`CALL`) por padrão |
+| Funil, etapas, motivos de perda e campos personalizados: só admin grava. Contatos, leads, tarefas, tags e histórico: qualquer usuário da empresa | Configuração afeta a empresa inteira |
+| `custom_fields` de lead e contato: a coluna nasce com a tabela, mas a API só aceita e devolve quando o módulo `custom_fields` existir para validar | Dict livre grava chave e tipo que ninguém definiu |
+| Um nome só por módulo na pasta, na rota, na feature e na chave do TanStack: `loss_reasons` | Achar tudo com uma busca |
+| Superadmin informa `company_id` ao criar; os outros usam a própria empresa | Igual a `create_user` |
+| shadcn/ui (Radix, preset Nova) sobre Tailwind | `stack.txt` prevê os dois; os componentes vêm com teclado e leitor de tela prontos |
+| `react-router` em modo declarativo | A stack não tinha roteador; este é o de menor configuração |
+| Token em `localStorage` | A API devolve o bearer no corpo. Cookie `httpOnly` é mais seguro contra XSS, mas muda o login e pede proteção CSRF |
+| Proxy `/api` no Vite | Dispensa CORS em desenvolvimento |
+| Node 22 | Igual ao CI, e `react-router` 8 pede 22.22 ou mais novo |
+
+## Em aberto
+
+Pergunte antes de escolher.
+
+- Cor da marca (`--primary` fica neutro) e tema padrão, claro ou escuro.
+- Superadmin nas telas: a lista vem com todas as empresas e criar pede `company_id`. Falta decidir se há seletor de empresa.
+- `is_main` do funil: um só por empresa?
+- Paginação das listas. Hoje nenhuma pagina.
+- Como o frontend é servido em produção e quem atende `/api`.

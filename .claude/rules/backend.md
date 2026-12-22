@@ -1,0 +1,61 @@
+---
+paths:
+  - "app/**/*.py"
+  - "scripts/**/*.py"
+---
+
+# Backend
+
+Módulo completo para copiar: `.claude/skills/new-module/SKILL.md`. Não copie de `users` (permissões próprias) nem de `companies` (só superadmin).
+
+## Rotas (`controller.py`)
+
+- `def`, nunca `async def`: a `Session` é síncrona e travaria o event loop.
+- `controller = APIRouter()`, registrado em `app/main.py`. `prefix` e `tags` são o nome do módulo sem mudança: `/loss_reasons`.
+- Toda rota recebe o usuário por `Annotated[User, Depends(...)]`: `get_current_user`, `require_admin` ou `require_superadmin`. Use `_` se ele só protege a rota.
+- Retorne o model; `response_model` converte. POST 201, DELETE 204.
+- Caminho fixo (`/me`) vem antes de `/{id}`.
+
+## Isolamento por empresa
+
+Use os helpers de `app/core/shared_db.py`; não escreva `select` com filtro de empresa à mão.
+
+| Para | Helper |
+|---|---|
+| Listar | `list_company_scoped(db, current, Model, company_id)` |
+| Buscar, editar, excluir | `get_company_scoped(db, current, Model, id)` |
+| Empresa do registro novo | `resolve_company_id(db, current, body.company_id)` |
+| Id de FK vindo no body | `assert_same_company(db, Model, id, company_id)` |
+| Gravar | `commit_or_409(db, detail)` |
+
+`resolve_company_id` e `assert_same_company` entram com o primeiro módulo que precisar: `.claude/skills/new-module/setup.md`.
+
+- Outra empresa responde 404, igual a inexistente. 403 confirmaria que o id existe.
+- Todo id do body (`contact_id`, `stage_id`, `responsible_user_id`) é conferido, em POST e PATCH. Sem isso, um lead aponta para contato de outro cliente.
+- Tabela sem `company_id` (`pipeline_stages`, `taggings`): busque o pai com `get_company_scoped` antes de ler ou gravar.
+
+## Schemas (`view.py`)
+
+- `XCreate`, `XUpdate`, `XView`. A `View` lista só o que pode sair.
+- Limite igual ao da coluna: `String(100)` pede `max_length=100`.
+- PATCH: `null` em coluna obrigatória mantém o valor; em coluna nullable, limpa.
+
+## Erros
+
+`HTTPException` com `detail` em pt-BR que diga o que houve ou o que fazer.
+
+| Status | Quando |
+|---|---|
+| 400 | Pedido válido que a regra de negócio proíbe |
+| 403 | Registro da empresa, papel sem permissão |
+| 404 | Não existe ou é de outra empresa |
+| 409 | Unique ou FK, via `commit_or_409` |
+| 422 | Formato; o Pydantic responde sozinho |
+
+## Camadas
+
+Rota chama helper de `core` e model direto. Sem repository e sem classe de serviço. Regra além de CRUD (mover etapa, fechar lead, gravar histórico) é função em `service.py` que recebe `db` e não faz commit: a rota faz um commit só, e tudo entra ou nada entra.
+
+## Imports
+
+Model novo entra em `app/modules/__init__.py`; Alembic e testes só enxergam o que está lá. Não importe `controller` nesse arquivo: fecha ciclo com `core/auth.py`.

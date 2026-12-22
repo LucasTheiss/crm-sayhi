@@ -40,4 +40,4 @@ Fase IA (opcional, por último)
 Agente no CRM com o SDK da OpenAI ou da Anthropic e tool calling. Exemplo: "resuma os negócios parados há 30 dias" ou "crie uma tarefa de follow-up".
 pgvector, se quiser busca semântica em notas e e-mails.
 
-A arquitetura segue a mesma de antes: monolito modular por funcionalidade (contacts/, companies/, deals/, activities/, users/), com router, service, repository e schemas em cada módulo.
+Arquitetura: monolito modular por funcionalidade em app/modules/ (contacts/, companies/, leads/, tasks/, users/), com model, view (schemas) e controller (rotas) em cada módulo. Padrões em AGENTS.md, decisões em docs/decisions.md.

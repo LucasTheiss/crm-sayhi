@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
+from app.core.rate_limit import check_rate_limit
 from app.modules.users.enums import TokenType
 from app.modules.users.model import User, UserToken
 
@@ -56,6 +57,15 @@ def consume_token(db: Session, token: str, type: TokenType) -> UserToken:
     if used is None:
         raise HTTPException(status_code=400, detail="Link inválido ou expirado, peça outro")
     return used
+
+
+def confirm_current_password(user: User, password: str | None) -> None:
+    if password is None:
+        raise HTTPException(status_code=400, detail="Informe a senha atual")
+    # sem limite, quem roubou um token testaria senhas até acertar
+    check_rate_limit(f"current-password:{user.id}", 10)
+    if not user.verify_password(password):
+        raise HTTPException(status_code=400, detail="Senha atual incorreta")
 
 
 def change_password(db: Session, user: User, password: str) -> None:

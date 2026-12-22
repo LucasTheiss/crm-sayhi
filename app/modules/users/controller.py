@@ -19,7 +19,13 @@ from app.core.shared_db import commit_or_409, get_company_scoped, get_or_404, li
 from app.modules.companies.model import Company
 from app.modules.users.enums import TokenType
 from app.modules.users.model import UNKNOWN_USER_HASH, User
-from app.modules.users.service import change_email, change_password, consume_token, issue_token
+from app.modules.users.service import (
+    change_email,
+    change_password,
+    confirm_current_password,
+    consume_token,
+    issue_token,
+)
 from app.modules.users.view import (
     EmailChangeConfirm,
     EmailChangeRequest,
@@ -128,8 +134,7 @@ def request_email_change(
     current: Annotated[User, Depends(get_current_user)],
 ) -> MessageView:
     check_rate_limit(f"email-change:{current.id}", 5)
-    if not current.verify_password(body.current_password):
-        raise HTTPException(status_code=400, detail="Senha atual incorreta")
+    confirm_current_password(current, body.current_password)
     if db.scalar(select(User.id).where(User.email == body.email)) is not None:
         raise HTTPException(status_code=409, detail=integrity_detail)
     token = issue_token(db, current, TokenType.EMAIL_CHANGE, new_email=body.email)
@@ -207,10 +212,7 @@ def update_user(
     if current.id == user.id and changes.get("role", user.role) != user.role:
         raise HTTPException(status_code=400, detail="Você não pode mudar o próprio papel")
     if "password" in changes and current.id == user.id:
-        if body.current_password is None:
-            raise HTTPException(status_code=400, detail="Informe a senha atual")
-        if not user.verify_password(body.current_password):
-            raise HTTPException(status_code=400, detail="Senha atual incorreta")
+        confirm_current_password(user, body.current_password)
     password = changes.pop("password", None)
     email = changes.pop("email", None)
     for field, value in changes.items():

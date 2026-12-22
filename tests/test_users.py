@@ -311,6 +311,20 @@ async def test_password_change(
             assert denied.status_code == 400, (target["email"], extra)
         assert (await client.get("/users/me", headers=headers)).json() == target
 
+    # token roubado não testa senhas à vontade: esgotado o limite, nem a certa passa
+    for _ in range(9):
+        await client.patch(
+            f"/users/{user['id']}",
+            headers=user_header,
+            json={"password": "nova12345", "current_password": "senhaerrada"},
+        )
+    blocked = await client.patch(
+        f"/users/{user['id']}",
+        headers=user_header,
+        json={"password": "nova12345", "current_password": "secret123"},
+    )
+    assert blocked.status_code == 429
+
     # superadmin troca a senha de outra conta sem a atual, e o token dela cai
     changed = await client.patch(
         f"/users/{user['id']}", headers=superadmin_header, json={"password": "nova12345"}

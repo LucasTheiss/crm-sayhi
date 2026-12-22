@@ -1,3 +1,4 @@
+import os
 from collections.abc import AsyncIterator, Iterator
 
 import pytest
@@ -5,6 +6,9 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
+
+# antes de importar app: o teste não depende do .env de quem roda
+os.environ["JWT_SECRET"] = "segredo-somente-para-os-testes-automatizados"
 
 from app.core.database import Base, get_db
 from app.main import app

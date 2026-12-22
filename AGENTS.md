@@ -63,7 +63,7 @@ Modo padrão para todo código; se não estiver ativo, acione a skill `ponytail:
 
 ## Comandos
 
-- Instalar: `uv sync`; em `frontend/`, `npm ci`
+- Instalar: `uv sync`; copie `.env.example` para `.env` e preencha `JWT_SECRET`; em `frontend/`, `npm ci`
 - API: `docker compose up -d db`, `uv run alembic upgrade head`, `uv run uvicorn app.main:app --reload --port 8001`
 - Web: em `frontend/`, `npm run dev`
 - Superadmin: `uv run python -m scripts.create_superadmin`

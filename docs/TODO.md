@@ -57,8 +57,6 @@ Fazer antes dos módulos novos. Com a base vermelha, o agente não separa o erro
 
 ## users: melhorias pendentes
 
-- **Segredo JWT no Docker:** `docker-compose.yml` não passa `JWT_SECRET`, então a API usa o padrão público `dev-only-change-me`. Quem conhece esse valor consegue forjar token de superadmin.
-  - Passar `JWT_SECRET` no compose e impedir que a API suba com o valor padrão.
 - **Expiração do token:** `access_token` (`app/core/auth.py`) não inclui `exp`, então um token vazado vale para sempre.
 - **Troca de senha** (`PATCH /users/{id}`):
   - Exigir a senha atual quando o usuário troca a própria senha.

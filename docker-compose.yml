@@ -14,6 +14,9 @@ services:
     build: .
     ports:
       - "8001:8000"
+    env_file:
+      - path: .env
+        required: false # sem .env o banco sobe, e a API para pedindo JWT_SECRET
     environment:
       DATABASE_URL: postgresql+psycopg://crm:crm@db:5432/crm
     depends_on:

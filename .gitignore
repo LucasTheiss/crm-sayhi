@@ -10,4 +10,5 @@ htmlcov/
 frontend/node_modules/
 frontend/dist/
 .qodo/
+.claude/worktrees/
 docs/timeline.md

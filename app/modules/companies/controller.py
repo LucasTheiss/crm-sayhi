@@ -5,26 +5,16 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_superadmin
+from app.core.auth import assert_company_access, get_current_user, is_superadmin, require_superadmin
 from app.core.database import get_db
+from app.core.shared_db import commit_or_409, get_or_404
 from app.modules.companies.model import Company
 from app.modules.companies.view import CompanyCreate, CompanyUpdate, CompanyView
 from app.modules.users.model import User
 
 controller = APIRouter()
 
-def _commit(db: Session) -> None:
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(status_code=409, detail="Nome de empresa já cadastrado") from None
-
-def _get_or_404(db: Session, company_id: int) -> Company:
-    company = db.get(Company, company_id)
-    if company is  None:
-        raise HTTPException(status_code=404, detail="Empresa não encontrada")
-    return company
+integrity_detail = "Erro de integridade, valide dependências"
 
 @controller.post("", response_model=CompanyView, status_code=201)
 def create_company(
@@ -34,17 +24,29 @@ def create_company(
     ) -> Company:
     company = Company(name=body.name)
     db.add(company)
-    _commit(db)
+    commit_or_409(db, integrity_detail)
     db.refresh(company)
     return company
 
+@controller.get("/{company_id}", response_model=list[CompanyView], status_code=200)
+def get_company(
+    db: Annotated[Session, Depends(get_db)],
+    current: Annotated[User, Depends(get_current_user)],
+    company_id: int | None = None
+) -> Company:
+    assert_company_access(current, company_id)
+    return get_or_404(db, Company, company_id)
 
 @controller.get("", response_model=list[CompanyView], status_code=200)
 def list_companies(
         db: Annotated[Session, Depends(get_db)],
-        _: Annotated[User, Depends(require_superadmin)]
+        current: Annotated[User, Depends(get_current_user)],
+        company_id: int | None = None,
     ) -> list[Company]:
-    return list(db.scalars(select(Company)))
+    query = select(Company)
+    if not is_superadmin(current):
+        query = query.where(Company.company_id == current.company_id)
+    return list(db.scalars(query))
 
 @controller.patch("/{company_id}", response_model=CompanyView, status_code=200)
 def update_company(
@@ -53,10 +55,10 @@ def update_company(
         db: Annotated[Session, Depends(get_db)],
         _: Annotated[User, Depends(require_superadmin)]
     ) -> Company:
-    company = _get_or_404(db, company_id)
+    company = get_or_404(db, Company, company_id)
     if body.name is not None:
         company.name = body.name
-    _commit(db)
+    commit_or_409(db, integrity_detail)
     db.refresh(company)
     return company
 
@@ -66,5 +68,5 @@ def delete_company(
         db: Annotated[Session, Depends(get_db)],
         _: Annotated[User, Depends(require_superadmin)]
     ) -> None:
-    db.delete(_get_or_404(db, company_id))
-    db.commit()
+    db.delete(get_or_404(db, Company, company_id))
+    commit_or_409(db, integrity_detail)

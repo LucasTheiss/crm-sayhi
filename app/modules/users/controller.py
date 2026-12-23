@@ -14,7 +14,7 @@ from app.core.auth import (
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.email import send_email
-from app.core.rate_limit import check_rate_limit, client_ip
+from app.core.rate_limit import check_rate_limit, client_ip, limit_by_ip, limit_by_user
 from app.core.shared_db import commit_or_409, get_company_scoped, get_or_404, list_company_scoped
 from app.modules.companies.model import Company
 from app.modules.users.enums import TokenType
@@ -68,11 +68,14 @@ def create_user(
     return user
 
 
-@controller.post("/login", response_model=TokenView)
+@controller.post(
+    "/login",
+    response_model=TokenView,
+    dependencies=[limit_by_ip("login", 100)],  # uma senha testada em muitas contas
+)
 def login(body: LoginBody, request: Request, db: Annotated[Session, Depends(get_db)]) -> TokenView:
-    ip = client_ip(request)
-    check_rate_limit(f"login:{ip}", 100)  # uma senha testada em muitas contas
-    check_rate_limit(f"login:{ip}:{body.email}", 10)  # muitas senhas numa conta
+    # muitas senhas numa conta
+    check_rate_limit(f"login:{client_ip(request)}:{body.email}", 10)
     user = db.scalar(select(User).where(User.email == body.email))
     if user is None:
         user = User(password_hash=UNKNOWN_USER_HASH)
@@ -97,25 +100,22 @@ def _send_reset_link(db: Session, email: str) -> None:
     )
 
 
-@controller.post("/forgot-password", response_model=MessageView)
+@controller.post(
+    "/forgot-password", response_model=MessageView, dependencies=[limit_by_ip("forgot", 20)]
+)
 def forgot_password(
     body: ForgotPassword,
-    request: Request,
     background: BackgroundTasks,
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageView:
-    check_rate_limit(f"forgot:{client_ip(request)}", 20)
     check_rate_limit(f"forgot:{body.email}", 5)
     # Procurar o e-mail só depois da resposta: antes, o tempo revelaria quem tem conta.
     background.add_task(_send_reset_link, db, body.email)
     return MessageView(detail="Se o e-mail estiver cadastrado, enviaremos o link em instantes")
 
 
-@controller.post("/reset-password", status_code=204)
-def reset_password(
-    body: ResetPassword, request: Request, db: Annotated[Session, Depends(get_db)]
-) -> None:
-    check_rate_limit(f"reset:{client_ip(request)}", 20)
+@controller.post("/reset-password", status_code=204, dependencies=[limit_by_ip("reset", 20)])
+def reset_password(body: ResetPassword, db: Annotated[Session, Depends(get_db)]) -> None:
     used = consume_token(db, body.token, TokenType.PASSWORD_RESET)
     change_password(db, get_or_404(db, User, used.user_id), body.password)
     commit_or_409(db, "Não foi possível trocar a senha, tente de novo")
@@ -126,14 +126,17 @@ def me(current: Annotated[User, Depends(get_current_user)]) -> User:
     return current
 
 
-@controller.post("/me/email/change-request", response_model=MessageView)
+@controller.post(
+    "/me/email/change-request",
+    response_model=MessageView,
+    dependencies=[limit_by_user("email-change", 5)],
+)
 def request_email_change(
     body: EmailChangeRequest,
     background: BackgroundTasks,
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
 ) -> MessageView:
-    check_rate_limit(f"email-change:{current.id}", 5)
     confirm_current_password(current, body.current_password)
     if db.scalar(select(User.id).where(User.email == body.email)) is not None:
         raise HTTPException(status_code=409, detail=integrity_detail)
@@ -150,13 +153,16 @@ def request_email_change(
     return MessageView(detail="Enviamos um link de confirmação para o novo e-mail")
 
 
-@controller.post("/me/email/confirm", response_model=UserView)
+@controller.post(
+    "/me/email/confirm",
+    response_model=UserView,
+    dependencies=[limit_by_user("email-confirm", 20)],
+)
 def confirm_email_change(
     body: EmailChangeConfirm,
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
 ) -> User:
-    check_rate_limit(f"email-confirm:{current.id}", 20)
     used = consume_token(db, body.token, TokenType.EMAIL_CHANGE)
     if used.user_id != current.id or used.new_email is None:
         raise HTTPException(status_code=400, detail="Link de outra conta, entre com a conta certa")

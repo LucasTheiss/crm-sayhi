@@ -1,8 +1,12 @@
 import time
 from collections import Counter
 from threading import Lock
+from typing import Annotated, Any
 
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException, Request
+
+from app.core.auth import get_current_user
+from app.modules.users.model import User
 
 WINDOW_SECONDS = 15 * 60
 
@@ -33,3 +37,18 @@ def check_rate_limit(key: str, limit: int) -> None:
 
 def client_ip(request: Request) -> str:
     return request.client.host if request.client else "desconhecido"
+
+
+# Em `dependencies=[...]` da rota. Roda antes de validar o body: pedido com 422 também conta.
+def limit_by_ip(name: str, limit: int) -> Any:
+    def check(request: Request) -> None:
+        check_rate_limit(f"{name}:{client_ip(request)}", limit)
+
+    return Depends(check)
+
+
+def limit_by_user(name: str, limit: int) -> Any:
+    def check(current: Annotated[User, Depends(get_current_user)]) -> None:
+        check_rate_limit(f"{name}:{current.id}", limit)
+
+    return Depends(check)

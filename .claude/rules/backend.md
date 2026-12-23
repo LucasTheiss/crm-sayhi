@@ -51,7 +51,7 @@ Use os helpers de `app/core/shared_db.py`; não escreva `select` com filtro de e
 | 404 | Não existe ou é de outra empresa |
 | 409 | Unique ou FK, via `commit_or_409` |
 | 422 | Formato; o Pydantic responde sozinho |
-| 429 | Tentativas demais, via `check_rate_limit` de `app/core/rate_limit.py` |
+| 429 | Tentativas demais: `dependencies=[limit_by_ip(nome, limite)]` ou `limit_by_user` no decorator, de `app/core/rate_limit.py`. `check_rate_limit` no corpo só quando a chave ou a condição depende do body |
 
 ## Camadas
 

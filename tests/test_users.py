@@ -649,6 +649,26 @@ async def test_token_routes_have_rate_limit(
         statuses = [(await call()).status_code for _ in range(limit + 1)]
         assert statuses == [allowed] * limit + [429]
 
+    # o limite é de cada usuário: o superadmin não herda o bloqueio
+    other = await login(client, "teste@gmail.com", "senha123")
+    other_header = {"Authorization": f"Bearer {other.json()['access_token']}"}
+    assert (await request_change(client, other_header)).status_code == 400
+    assert (await confirm(client, other_header, "inventado")).status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_forgot_password_rate_limit_by_ip(client: AsyncClient) -> None:
+    for n in range(20):
+        assert (await forgot(client, f"conta{n}@example.com")).status_code == 200, n
+    assert (await forgot(client, "outra@example.com")).status_code == 429
+
+
+@pytest.mark.asyncio
+async def test_invalid_body_counts_in_rate_limit(client: AsyncClient) -> None:
+    for n in range(20):
+        assert (await reset(client, "inventado", "curta")).status_code == 422, n
+    assert (await reset(client, "inventado")).status_code == 429
+
 
 @pytest.mark.asyncio
 async def test_email_routes_require_login(client: AsyncClient) -> None:

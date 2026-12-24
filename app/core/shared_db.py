@@ -81,6 +81,14 @@ def assert_same_company(db: Session, model: type[Base], target: int, company_id:
         raise HTTPException(status_code=404, detail=f"Registro de {model.__name__} não encontrado")
 
 
+def assert_responsible(db: Session, user_id: int, company_id: int) -> None:
+    assert_same_company(db, User, user_id, company_id)
+    if not get_or_404(db, User, user_id).is_active:
+        raise HTTPException(
+            status_code=400, detail="O responsável está desativado, escolha outro usuário"
+        )
+
+
 def assert_company_scoped(model: type[Base]) -> None:
     if not hasattr(model, "company_id"):
         raise TypeError(

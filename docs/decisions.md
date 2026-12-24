@@ -20,6 +20,8 @@ Uma linha por decisão. Para mudar, edite a linha e explique no commit. Agente q
 | Lista paginada por `limit` (50, até 200) e `offset`, e o corpo continua sendo só a lista | É o mais simples que serve a tabela com filtro. Total, quando uma tela pedir, vai em cabeçalho, sem mudar o corpo. `history` pede cursor: recebe itens no topo o tempo todo |
 | Campo desconhecido no body é ignorado | Padrão do Pydantic: o campo nunca chega ao banco. Custo: nome digitado errado num PATCH responde 200 sem mudar nada |
 | E-mail é gravado em minúscula (`Email`, de `app/core/types.py`). Telefone de contato é texto livre | `Ana@x.com` e `ana@x.com` são a mesma caixa. Telefone tem ramal e país, e nenhuma regra depende do formato |
+| `responsible_user_id` do body tem de ser de usuário ativo: `assert_responsible`, 400. O registro que já era de quem foi desativado continua com ele até alguém trocar | Quem está desativado não entra, então ninguém cuidaria do registro. Recusar a desativação de quem tem contato atrasaria o corte do acesso |
+| Excluir contato apaga as tarefas dele | Tarefa exige um lead ou contato (`ck_tasks_target`), então não sobrevive sozinha |
 | Funil tem `is_pinned` (favorito fixado no topo da lista), não `is_main`; pode haver vários por empresa | Serve para achar rápido os funis mais usados, e nenhuma regra depende de um principal. `list_company_scoped` ordena por id: ganha a ordem como argumento quando `pipelines` for criado |
 | Testes em SQLite na memória; o que só o Postgres mostra, em `tests/test_postgres.py` com Testcontainers | SQLite roda sem Docker e em segundos. Trava de linha, limite de inteiro e migration só se provam no banco real |
 
@@ -47,7 +49,7 @@ Pergunte antes de escolher.
 
 - Cor da marca (`--primary` fica neutro) e tema padrão, claro ou escuro.
 - Superadmin nas telas: a lista vem com todas as empresas e criar pede `company_id`. Falta decidir se há seletor de empresa.
-- Contatos nasceram do jeito mais simples: aceitam responsável desativado e contato repetido na mesma empresa. Falta dizer se algum deve mudar.
+- Contato repetido: a mesma empresa pode ter dois com nome, telefone e e-mail iguais. Falta decidir se o e-mail repetido é recusado (409).
 - Nome único de `tags` e `loss_reasons` diferencia maiúscula: `Quente` e `quente` convivem na mesma empresa. O de `companies` não diferencia. Falta decidir se os dois seguem `companies`.
 - Como o frontend é servido em produção e quem atende `/api`. Com proxy na frente, o uvicorn precisa de `--forwarded-allow-ips`; sem isso todos chegam com o mesmo IP, dividem o limite geral, e a API inteira responde 429 para todo mundo. Resolver antes do primeiro deploy.
 

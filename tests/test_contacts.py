@@ -184,6 +184,34 @@ async def test_responsible_is_from_the_company_of_the_contact(
 
 
 @pytest.mark.asyncio
+async def test_deactivated_responsible_is_refused(
+    client: AsyncClient,
+    superadmin_header: dict,
+    admin_header: dict,
+    user_header: dict,
+    body: dict,
+) -> None:
+    off = {"responsible_user_id": await my_id(client, admin_header)}
+    before = await create_contact(client, user_header, {**body, **off})
+    path = f"/contacts/{(await create_contact(client, user_header, body))['id']}"
+    deactivated = await client.patch(
+        f"/users/{off['responsible_user_id']}", headers=superadmin_header, json={"is_active": False}
+    )
+    assert deactivated.status_code == 200
+
+    for method, url in (("POST", "/contacts"), ("PATCH", path)):
+        refused = await client.request(method, url, headers=user_header, json={**body, **off})
+        assert refused.status_code == 400, method
+        assert refused.json() == {"detail": "O responsável está desativado, escolha outro usuário"}
+
+    # o contato que já era dele continua com ele e pode ser editado
+    renamed = await client.patch(
+        f"/contacts/{before['id']}", headers=user_header, json={"name": "Bia"}
+    )
+    assert renamed.json() == {**before, "name": "Bia"}
+
+
+@pytest.mark.asyncio
 async def test_responsible_deleted_by_another_request(
     client: AsyncClient,
     admin_header: dict,

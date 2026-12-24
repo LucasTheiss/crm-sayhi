@@ -26,6 +26,7 @@ Use os helpers de `app/core/shared_db.py`; não escreva `select` com filtro de e
 | Buscar, editar, excluir | `get_company_scoped(db, current, Model, id)` |
 | Empresa do registro novo | `resolve_company_id(db, current, body.company_id)` |
 | Id de FK vindo no body | `assert_same_company(db, Model, id, company_id)` |
+| `responsible_user_id` do body | `assert_responsible(db, id, company_id)`: da empresa e ativo |
 | Gravar | `commit_or_409(db, detail)` |
 
 - Toda lista é paginada por `Page`: `?limit=` (50, até 200) e `?offset=`. O corpo é a lista, sem envelope.

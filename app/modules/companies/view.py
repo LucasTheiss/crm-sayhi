@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from app.core.types import Name
+
 
 class CompanyView(BaseModel):
     id: int
@@ -10,8 +12,8 @@ class CompanyView(BaseModel):
 
 
 class CompanyCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=255)
+    name: Name = Field(max_length=255)
 
 
 class CompanyUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=255)
+    name: Name | None = Field(default=None, max_length=255)

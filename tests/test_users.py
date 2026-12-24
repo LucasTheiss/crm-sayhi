@@ -155,6 +155,44 @@ async def test_create_lists_and_hides_password(
 
 
 @pytest.mark.asyncio
+async def test_field_validation(
+    client: AsyncClient, superadmin_header: dict, test_company: dict
+) -> None:
+    user = await create_user(client, superadmin_header, name=" Ana ", company_id=test_company["id"])
+    assert user["name"] == "Ana"
+
+    payload = {
+        "name": "Bia",
+        "email": "bia@example.com",
+        "password": "secret123",
+        "company_id": test_company["id"],
+    }
+    for changes in (
+        {"name": ""},
+        {"name": "   "},
+        {"name": "x" * 201},
+        {"email": "invalido"},
+        {"password": "x" * 7},
+        {"password": "x" * 129},
+        {"role": "superadmin"},
+    ):
+        created = await client.post(
+            "/users", headers=superadmin_header, json={**payload, **changes}
+        )
+        assert created.status_code == 422, changes
+        updated = await client.patch(
+            f"/users/{user['id']}", headers=superadmin_header, json=changes
+        )
+        assert updated.status_code == 422, changes
+
+    # espaço faz parte da senha
+    await create_user(client, superadmin_header, **{**payload, "password": " secret123 "})
+    assert (await login(client, "bia@example.com", "secret123")).status_code == 401
+    assert (await login(client, "bia@example.com", " secret123 ")).status_code == 200
+    assert (await login(client, "bia@example.com", "x" * 129)).status_code == 422
+
+
+@pytest.mark.asyncio
 async def test_duplicate_email(
     client: AsyncClient, superadmin_header: dict, test_company: dict
 ) -> None:

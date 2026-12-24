@@ -23,7 +23,7 @@ async def test_name_validation(
 ) -> None:
     path = f"/companies/{test_company['id']}"
 
-    for payload in ({"name": ""}, {"name": "x" * 256}):
+    for payload in ({"name": ""}, {"name": "   "}, {"name": "x" * 256}):
         created = await client.post("/companies", headers=superadmin_header, json=payload)
         assert created.status_code == 422, payload
         updated = await client.patch(path, headers=superadmin_header, json=payload)
@@ -39,6 +39,9 @@ async def test_name_validation(
 
     longest = await client.post("/companies", headers=superadmin_header, json={"name": "x" * 255})
     assert longest.status_code == 201
+
+    padded = await client.patch(path, headers=superadmin_header, json={"name": " Empresa "})
+    assert padded.json() == test_company
 
 
 @pytest.mark.asyncio
@@ -68,7 +71,7 @@ async def test_list_and_get_are_company_scoped(
     test_company: dict,
     other_company: dict,
 ) -> None:
-    # superadmin vê todas as empresas
+    # superadmin vê todas as empresas e pode filtrar
     listed = await client.get("/companies", headers=superadmin_header)
     assert listed.status_code == 200
     assert {c["id"] for c in listed.json()} == {test_company["id"], other_company["id"]}

@@ -42,7 +42,7 @@ type: Mapped[TaskType] = mapped_column(  # class TaskType(StrEnum), em enums.py
 3. Corrija o arquivo gerado:
    - Tipo igual ao do model: `postgresql.JSONB()` e não `sa.JSON()`, `sa.DateTime(timezone=True)`. Nenhum teste pega a diferença.
    - Constraint com nome `None` ganha nome (`fk_tags_company_id`, `uq_...`, `ck_...`); sem nome, o downgrade quebra.
-   - Coluna obrigatória em tabela que já existe precisa de `server_default`, ou de três passos: nullable, preencher, `NOT NULL`.
+   - Coluna obrigatória em tabela que já existe precisa de `server_default`, ou de três passos: nullable, preencher, `NOT NULL`. Só dispensa se nenhuma rota gravou na tabela.
 4. Com banco: `upgrade head`, `downgrade -1`, `upgrade head`. Sem banco: `uv run alembic upgrade head --sql`.
 5. `uv run alembic heads` mostra uma só. Apareceram duas: aponte o `down_revision` da sua para a outra.
 

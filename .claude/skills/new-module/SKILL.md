@@ -11,7 +11,7 @@ Entrega: tabela, migration, CRUD isolado por empresa e testes, iguais ao exemplo
 
 1. **Setup.** Não existe `resolve_company_id` em `app/core/shared_db.py`? Faça `setup.md` (nesta pasta) antes.
 2. **Defina.** Em `docs/database.md`, leia a entidade no diagrama e a seção Regras. Em `docs/decisions.md`, veja quem pode gravar. Campo ou regra que não está lá: pergunte, não invente. Módulo na tabela "Módulos parados" espera a decisão.
-3. **Model** em `model.py` e export em `app/modules/__init__.py`. `contacts` e `leads` já têm tabela só com `id`, em que nenhuma rota gravou: complete, com as obrigatórias direto em `NOT NULL`.
+3. **Model** em `model.py` e export em `app/modules/__init__.py`. `leads` já tem tabela só com `id`, em que nenhuma rota gravou: complete, com as obrigatórias direto em `NOT NULL`.
 4. **Migration** pelos passos de `.claude/rules/migrations.md`.
 5. **Schemas** em `view.py`.
 6. **Rotas** em `controller.py` e registro em `app/main.py`.
@@ -185,7 +185,7 @@ async def test_crud(client: AsyncClient, user_header: dict, test_company: dict) 
 @pytest.mark.asyncio
 async def test_validation(client: AsyncClient, user_header: dict) -> None:
     path = f"/tags/{(await create_tag(client, user_header))['id']}"
-    for changes in ({"name": ""}, {"name": "x" * 101}, {"color": "vermelho"}):
+    for changes in ({"name": ""}, {"name": "   "}, {"name": "x" * 101}, {"color": "vermelho"}):
         created = await client.post("/tags", headers=user_header, json={**TAG, **changes})
         assert created.status_code == 422, changes
         updated = await client.patch(path, headers=user_header, json=changes)
@@ -198,6 +198,9 @@ async def test_name_is_unique_within_company(
 ) -> None:
     await create_tag(client, user_header)
     assert (await client.post("/tags", headers=user_header, json=TAG)).status_code == 409
+    path = f"/tags/{(await create_tag(client, user_header, name='Frio'))['id']}"
+    renamed = await client.patch(path, headers=user_header, json={"name": TAG["name"]})
+    assert renamed.status_code == 409
     await create_tag(client, superadmin_header, company_id=other_company["id"])
 
 
@@ -239,7 +242,7 @@ async def test_requires_login(client: AsyncClient) -> None:
 ## Quando o módulo foge do exemplo
 
 - **Só admin grava:** `require_admin` em POST, PATCH e DELETE; teste o 403 com `user_header`.
-- **FK no body:** `assert_same_company(db, Contact, body.contact_id, company_id)` antes de gravar. No PATCH, só se o campo veio, com o `company_id` do registro. Teste com id de outra empresa.
+- **FK no body:** `assert_same_company(db, Contact, body.contact_id, company_id)` antes de gravar. No PATCH, só se veio com valor (`null` mantém o que está), com o `company_id` do registro. Teste com id de outra empresa.
 - **Coluna nullable no PATCH:** `null` limpa, então troque o laço:
 
   ```python

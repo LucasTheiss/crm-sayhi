@@ -60,6 +60,9 @@ async def test_name_is_unique_within_company(
     await create_reason(client, admin_header)
     duplicate = await client.post("/loss_reasons", headers=admin_header, json=REASON)
     assert duplicate.status_code == 409
+    path = f"/loss_reasons/{(await create_reason(client, admin_header, name='Prazo'))['id']}"
+    renamed = await client.patch(path, headers=admin_header, json=REASON)
+    assert renamed.status_code == 409
     await create_reason(client, superadmin_header, company_id=other_company["id"])
 
 

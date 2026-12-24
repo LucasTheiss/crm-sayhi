@@ -8,6 +8,10 @@
 
 - Quando `leads` ganhar `loss_reason_id`: testar que excluir um motivo de perda em uso dá 409, e exigir o motivo ao mover o lead para a etapa `lost`.
 
+## taggings
+
+- Quando `taggings` existir: testar que excluir uma tag em uso dá 409.
+
 ## antes do primeiro deploy
 
 - Enviar um e-mail de verdade: o SMTP só foi testado com servidor simulado (`tests/test_email.py`).

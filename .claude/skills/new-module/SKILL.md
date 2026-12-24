@@ -10,7 +10,7 @@ Entrega: tabela, migration, CRUD isolado por empresa e testes, iguais ao exemplo
 ## Passos
 
 1. **Setup.** Não existe `resolve_company_id` em `app/core/shared_db.py`? Faça `setup.md` (nesta pasta) antes.
-2. **Defina.** Em `docs/database.md`, leia a entidade no diagrama e a seção Regras. Em `docs/decisions.md`, veja quem pode gravar. Campo ou regra que não está lá: pergunte, não invente.
+2. **Defina.** Em `docs/database.md`, leia a entidade no diagrama e a seção Regras. Em `docs/decisions.md`, veja quem pode gravar. Campo ou regra que não está lá: pergunte, não invente. Módulo na tabela "Módulos parados" espera a decisão.
 3. **Model** em `model.py` e export em `app/modules/__init__.py`. `contacts` e `leads` já têm tabela só com `id`, em que nenhuma rota gravou: complete, com as obrigatórias direto em `NOT NULL`.
 4. **Migration** pelos passos de `.claude/rules/migrations.md`.
 5. **Schemas** em `view.py`.

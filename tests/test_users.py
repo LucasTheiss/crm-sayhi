@@ -290,6 +290,8 @@ async def test_list_and_get_are_company_scoped(
     own = await client.get(f"/users?company_id={test_company['id']}", headers=user_header)
     assert own.json() == [user]
     assert (await client.get(f"/users/{user['id']}", headers=user_header)).json() == user
+    # nem avançando a página
+    assert (await client.get("/users?offset=1", headers=user_header)).json() == []
 
     for path in (
         f"/users?company_id={other_company['id']}",

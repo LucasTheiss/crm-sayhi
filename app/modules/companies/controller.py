@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import assert_company_access, get_current_user, is_superadmin, require_superadmin
 from app.core.database import get_db
-from app.core.shared_db import commit_or_409, get_or_404
+from app.core.shared_db import Page, commit_or_409, get_or_404
 from app.modules.companies.model import Company
 from app.modules.companies.view import CompanyCreate, CompanyUpdate, CompanyView
 from app.modules.users.model import User
@@ -43,9 +43,10 @@ def get_company(
 def list_companies(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
+    page: Annotated[Page, Depends()],
     company_id: int | None = None,
 ) -> list[Company]:
-    query = select(Company).order_by(Company.id)
+    query = select(Company).order_by(Company.id).limit(page.limit).offset(page.offset)
     if company_id is not None:
         assert_company_access(current, company_id)
         query = query.where(Company.id == company_id)

@@ -22,7 +22,7 @@ Use os helpers de `app/core/shared_db.py`; não escreva `select` com filtro de e
 
 | Para | Helper |
 |---|---|
-| Listar | `list_company_scoped(db, current, Model, company_id)` |
+| Listar | `list_company_scoped(db, current, Model, page, company_id)`, com `page: Annotated[Page, Depends()]` na rota |
 | Buscar, editar, excluir | `get_company_scoped(db, current, Model, id)` |
 | Empresa do registro novo | `resolve_company_id(db, current, body.company_id)` |
 | Id de FK vindo no body | `assert_same_company(db, Model, id, company_id)` |
@@ -30,6 +30,7 @@ Use os helpers de `app/core/shared_db.py`; não escreva `select` com filtro de e
 
 `resolve_company_id` e `assert_same_company` entram com o primeiro módulo que precisar: `.claude/skills/new-module/setup.md`.
 
+- Toda lista é paginada por `Page`: `?limit=` (50, até 200) e `?offset=`. O corpo é a lista, sem envelope.
 - Outra empresa responde 404, igual a inexistente. 403 confirmaria que o id existe.
 - Todo id do body (`contact_id`, `stage_id`, `responsible_user_id`) é conferido, em POST e PATCH. Sem isso, um lead aponta para contato de outro cliente.
 - Tabela sem `company_id` (`pipeline_stages`, `taggings`): busque o pai com `get_company_scoped` antes de ler ou gravar.

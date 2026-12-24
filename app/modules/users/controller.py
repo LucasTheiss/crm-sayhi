@@ -15,7 +15,13 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.email import send_email
 from app.core.rate_limit import check_rate_limit, client_ip, limit_by_ip, limit_by_user
-from app.core.shared_db import commit_or_409, get_company_scoped, get_or_404, list_company_scoped
+from app.core.shared_db import (
+    Page,
+    commit_or_409,
+    get_company_scoped,
+    get_or_404,
+    list_company_scoped,
+)
 from app.modules.companies.model import Company
 from app.modules.users.enums import TokenType
 from app.modules.users.model import UNKNOWN_USER_HASH, User
@@ -180,9 +186,10 @@ def confirm_email_change(
 def list_users(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
+    page: Annotated[Page, Depends()],
     company_id: int | None = None,
 ) -> list[User]:
-    return list_company_scoped(db, current, User, company_id)
+    return list_company_scoped(db, current, User, page, company_id)
 
 
 @controller.get("/{user_id}", response_model=UserView)

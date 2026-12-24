@@ -4,6 +4,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import DataError
 from sqlalchemy.orm import Session
 
+from app.modules import Company, User
+
 
 @pytest.mark.asyncio
 async def test_value_refused_by_the_database_is_422(
@@ -19,6 +21,37 @@ async def test_value_refused_by_the_database_is_422(
     )
     assert created.status_code == 422
     assert created.json() == {"detail": "Valor inválido, revise os dados enviados"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/users", "/companies"])
+async def test_list_pagination(
+    client: AsyncClient, db: Session, superadmin_header: dict, path: str
+) -> None:
+    async def ids(query: str) -> list[int]:
+        listed = await client.get(f"{path}?{query}", headers=superadmin_header)
+        assert listed.status_code == 200, query
+        return [row["id"] for row in listed.json()]
+
+    # a fixture já criou um registro de cada
+    for n in range(60):
+        if path == "/users":
+            db.add(User(name="Ana", email=f"ana{n}@example.com", password_hash="x", company_id=1))
+        else:
+            db.add(Company(name=f"Empresa {n}"))
+    db.commit()
+
+    every = await ids("limit=200")
+    assert len(every) == 61
+    assert every == sorted(every)
+    assert await ids("") == every[:50]
+    assert await ids("limit=10&offset=5") == every[5:15]
+    assert await ids("offset=50") == every[50:]
+    assert await ids("offset=61") == []
+
+    for query in ("limit=0", "limit=201", "limit=abc", "offset=-1"):
+        refused = await client.get(f"{path}?{query}", headers=superadmin_header)
+        assert refused.status_code == 422, query
 
 
 @pytest.mark.asyncio

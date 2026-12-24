@@ -78,6 +78,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core.shared_db import (
+    Page,
     commit_or_409,
     get_company_scoped,
     list_company_scoped,
@@ -111,9 +112,10 @@ def create_tag(
 def list_tags(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
+    page: Annotated[Page, Depends()],
     company_id: int | None = None,
 ) -> list[Tag]:
-    return list_company_scoped(db, current, Tag, company_id)
+    return list_company_scoped(db, current, Tag, page, company_id)
 
 
 @controller.get("/{tag_id}", response_model=TagView)

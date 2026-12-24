@@ -16,6 +16,7 @@ Uma linha por decisão. Para mudar, edite a linha e explique no commit. Agente q
 | Contagem de tentativas na memória do processo | Sem Redis na stack, e hoje roda um processo só. Com 2 ou mais, cada um conta separado: trocar antes por Redis ou tabela |
 | Nome de empresa é único sem diferenciar maiúscula, por índice em `lower(name)` | `EMPRESA` e `Empresa` são o mesmo cliente |
 | Usuário desligado é desativado (`is_active`), não excluído | Quem é responsável por tarefa não pode ser excluído sem perder o histórico |
+| Lista paginada por `limit` (50, até 200) e `offset`, e o corpo continua sendo só a lista | É o mais simples que serve a tabela com filtro. Total, quando uma tela pedir, vai em cabeçalho, sem mudar o corpo. `history` pede cursor: recebe itens no topo o tempo todo |
 | Testes em SQLite na memória | Rodam sem Docker. Testcontainers está instalado para o que só existir no Postgres |
 
 ## Padrão proposto
@@ -43,5 +44,4 @@ Pergunte antes de escolher.
 - Cor da marca (`--primary` fica neutro) e tema padrão, claro ou escuro.
 - Superadmin nas telas: a lista vem com todas as empresas e criar pede `company_id`. Falta decidir se há seletor de empresa.
 - `is_main` do funil: um só por empresa?
-- Paginação das listas. Hoje nenhuma pagina.
 - Como o frontend é servido em produção e quem atende `/api`. Com proxy na frente, o uvicorn precisa de `--forwarded-allow-ips`; sem isso todos chegam com o mesmo IP, dividem o limite geral, e a API inteira responde 429 para todo mundo. Resolver antes do primeiro deploy.

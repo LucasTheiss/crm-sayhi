@@ -39,7 +39,7 @@ export type TagInput = z.infer<typeof tagInput>;
 
 export const tagsQuery = queryOptions({
   queryKey: ["tags"],
-  queryFn: () => api(z.array(tag), "/tags"),
+  queryFn: () => api(z.array(tag), "/tags?limit=200"), // sem limit vêm só 50
 });
 
 export function useCreateTag() {

@@ -26,6 +26,7 @@ De outra feature, importe só o `api.ts`. Import interno usa `@/`.
 - Chave: `["leads"]`, `["leads", id]`, `["leads", filtros]`. Mutation invalida `["leads"]`.
 - Toda resposta passa por schema Zod; o tipo sai de `z.infer`. Não declare o mesmo tipo à mão.
 - Filtro, aba e página ficam na URL (`useSearchParams`).
+- A API devolve 50 itens por vez. Lista curta (tag, etapa, usuário num seletor) pede `?limit=200`, o máximo. Tabela que cresce (contato, lead) usa `?offset=` e oferece a próxima página quando a atual veio cheia.
 - Campo da API fica em `snake_case`, sem conversão. `Decimal` chega como texto; converta só para exibir.
 - Ação que a API só aceita de admin não aparece para `user`: leia `role` de `meQuery`, em `features/users/api.ts`. Quem protege continua sendo a API.
 - 401 é tratado uma vez, no `QueryClient` de `main.tsx`, nunca por tela.

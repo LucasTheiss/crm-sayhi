@@ -1,6 +1,7 @@
-from typing import Protocol, runtime_checkable
+from dataclasses import dataclass
+from typing import Annotated, Protocol, runtime_checkable
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Query
 from sqlalchemy import inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -9,6 +10,13 @@ from sqlalchemy.orm.exc import StaleDataError
 from app.core.auth import assert_company_access, is_superadmin
 from app.core.database import Base
 from app.modules import User
+
+
+# Na rota de lista: page: Annotated[Page, Depends()]
+@dataclass
+class Page:
+    limit: Annotated[int, Query(ge=1, le=200)] = 50
+    offset: Annotated[int, Query(ge=0)] = 0
 
 
 # função padrão para erros de integrity
@@ -43,7 +51,7 @@ def get_company_scoped[T: Base](
 
 
 def list_company_scoped[T: Base](
-    db: Session, current: User, model: type[T], company_id: int | None = None
+    db: Session, current: User, model: type[T], page: Page, company_id: int | None = None
 ) -> list[T]:
     assert_company_scoped(model)
     column = getattr(model, "company_id")  # Base não declara a coluna
@@ -54,7 +62,8 @@ def list_company_scoped[T: Base](
         query = query.where(column == current.company_id)
     elif company_id is not None:
         query = query.where(column == company_id)
-    return list(db.scalars(query.order_by(*inspect(model).primary_key)))
+    query = query.order_by(*inspect(model).primary_key).limit(page.limit).offset(page.offset)
+    return list(db.scalars(query))
 
 
 def assert_company_scoped(model: type[Base]) -> None:

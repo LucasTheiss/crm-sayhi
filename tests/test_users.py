@@ -188,6 +188,10 @@ async def test_field_validation(
         )
         assert updated.status_code == 422, changes
 
+    nulls = dict.fromkeys(("name", "email", "password", "role", "is_active"))
+    kept = await client.patch(f"/users/{user['id']}", headers=superadmin_header, json=nulls)
+    assert (kept.status_code, kept.json()) == (200, user)
+
     # espaço faz parte da senha
     await create_user(client, superadmin_header, **{**payload, "password": " secret123 "})
     assert (await login(client, "bia@example.com", "secret123")).status_code == 401

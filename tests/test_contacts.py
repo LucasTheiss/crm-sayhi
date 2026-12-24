@@ -101,6 +101,18 @@ async def test_validation(client: AsyncClient, user_header: dict, body: dict) ->
         assert updated.status_code == 422, changes
 
 
+@pytest.mark.asyncio
+async def test_email_is_saved_in_lowercase(
+    client: AsyncClient, user_header: dict, body: dict
+) -> None:
+    contact = await create_contact(client, user_header, {**body, "email": "Ana@Example.com"})
+    assert contact["email"] == "ana@example.com"
+    updated = await client.patch(
+        f"/contacts/{contact['id']}", headers=user_header, json={"email": "BIA@Example.com"}
+    )
+    assert updated.json() == {**contact, "email": "bia@example.com"}
+
+
 # sem o módulo custom_fields para validar, o campo não entra nem sai
 @pytest.mark.asyncio
 async def test_custom_fields_are_ignored(

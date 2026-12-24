@@ -1,41 +1,34 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.types import Name
-
-
-class _LowerEmail(BaseModel):
-    @field_validator("email", check_fields=False)
-    @classmethod
-    def lower_email(cls, value: str) -> str:
-        return value.lower()
+from app.core.types import Email, Name
 
 
-class UserCreate(_LowerEmail):
+class UserCreate(BaseModel):
     name: Name = Field(max_length=200)
-    email: EmailStr
+    email: Email
     password: str = Field(min_length=8, max_length=128)
     company_id: int | None = None
     role: Literal["user", "admin"] | None = None
 
 
-class UserUpdate(_LowerEmail):
+class UserUpdate(BaseModel):
     name: Name | None = Field(default=None, max_length=200)
-    email: EmailStr | None = None
+    email: Email | None = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
     current_password: str | None = Field(default=None, max_length=128)  # só na própria conta
     role: Literal["admin", "user"] | None = None
     is_active: bool | None = None
 
 
-class LoginBody(_LowerEmail):
-    email: EmailStr
+class LoginBody(BaseModel):
+    email: Email
     password: str = Field(max_length=128)
 
 
-class EmailChangeRequest(_LowerEmail):
-    email: EmailStr
+class EmailChangeRequest(BaseModel):
+    email: Email
     current_password: str = Field(max_length=128)
 
 
@@ -43,8 +36,8 @@ class EmailChangeConfirm(BaseModel):
     token: str = Field(max_length=100)
 
 
-class ForgotPassword(_LowerEmail):
-    email: EmailStr
+class ForgotPassword(BaseModel):
+    email: Email
 
 
 class ResetPassword(BaseModel):

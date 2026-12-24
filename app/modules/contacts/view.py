@@ -1,8 +1,8 @@
 from datetime import datetime
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 
-from app.core.types import Name
+from app.core.types import Email, Name
 
 
 class ContactCreate(BaseModel):
@@ -10,14 +10,14 @@ class ContactCreate(BaseModel):
     responsible_user_id: int
     name: Name = Field(max_length=200)
     phone: str | None = Field(default=None, max_length=30)
-    email: EmailStr | None = None
+    email: Email | None = None
 
 
 class ContactUpdate(BaseModel):
     responsible_user_id: int | None = None
     name: Name | None = Field(default=None, max_length=200)
     phone: str | None = Field(default=None, max_length=30)
-    email: EmailStr | None = None
+    email: Email | None = None
 
 
 class ContactView(BaseModel):

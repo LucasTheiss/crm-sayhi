@@ -113,6 +113,34 @@ async def test_email_is_saved_in_lowercase(
     assert updated.json() == {**contact, "email": "bia@example.com"}
 
 
+@pytest.mark.asyncio
+async def test_email_is_unique_within_company(
+    client: AsyncClient,
+    superadmin_header: dict,
+    user_header: dict,
+    other_company: dict,
+    outsider_id: int,
+    body: dict,
+) -> None:
+    await create_contact(client, user_header, body)
+    repeated = await client.post(
+        "/contacts", headers=user_header, json={**body, "email": "ANA@example.com"}
+    )
+    assert repeated.status_code == 409
+    assert repeated.json() == {"detail": "Já existe um contato com esse e-mail"}
+
+    # contato sem e-mail não repete ninguém
+    await create_contact(client, user_header, {**body, "email": None})
+    other = await create_contact(client, user_header, {**body, "email": None})
+    updated = await client.patch(
+        f"/contacts/{other['id']}", headers=user_header, json={"email": body["email"]}
+    )
+    assert updated.status_code == 409
+
+    outside = {"company_id": other_company["id"], "responsible_user_id": outsider_id}
+    await create_contact(client, superadmin_header, {**body, **outside})
+
+
 # sem o módulo custom_fields para validar, o campo não entra nem sai
 @pytest.mark.asyncio
 async def test_custom_fields_are_ignored(
@@ -192,7 +220,7 @@ async def test_deactivated_responsible_is_refused(
     body: dict,
 ) -> None:
     off = {"responsible_user_id": await my_id(client, admin_header)}
-    before = await create_contact(client, user_header, {**body, **off})
+    before = await create_contact(client, user_header, {**body, **off, "email": None})
     path = f"/contacts/{(await create_contact(client, user_header, body))['id']}"
     deactivated = await client.patch(
         f"/users/{off['responsible_user_id']}", headers=superadmin_header, json={"is_active": False}
@@ -231,7 +259,10 @@ async def test_responsible_deleted_by_another_request(
     monkeypatch.setattr(Session, "commit", commit_with_rival)
     for method, url in (("POST", "/contacts"), ("PATCH", path)):
         response = await client.request(
-            method, url, headers=user_header, json={**body, "responsible_user_id": admin_id}
+            method,
+            url,
+            headers=user_header,
+            json={**body, "email": None, "responsible_user_id": admin_id},
         )
         assert response.status_code == 409, method
 

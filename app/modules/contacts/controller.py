@@ -19,7 +19,7 @@ from app.modules.users.model import User
 
 controller = APIRouter()
 
-responsible_detail = "O responsável foi excluído, escolha outro usuário"
+duplicate_detail = "Já existe um contato com esse e-mail"
 in_use_detail = "Contato em uso, troque o contato dos negócios antes de excluir"
 
 
@@ -33,7 +33,7 @@ def create_contact(
     assert_responsible(db, body.responsible_user_id, company_id)
     contact = Contact(company_id=company_id, **body.model_dump(exclude={"company_id"}))
     db.add(contact)
-    commit_or_409(db, responsible_detail)
+    commit_or_409(db, duplicate_detail)
     return contact
 
 
@@ -70,7 +70,7 @@ def update_contact(
     for field, value in body.model_dump(exclude_unset=True).items():
         if value is not None or field in nullable:
             setattr(contact, field, value)
-    commit_or_409(db, responsible_detail)
+    commit_or_409(db, duplicate_detail)
     return contact
 
 

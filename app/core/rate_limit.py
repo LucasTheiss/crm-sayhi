@@ -39,7 +39,8 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "desconhecido"
 
 
-# Em `dependencies=[...]` da rota. Roda antes de validar o body: pedido com 422 também conta.
+# Em `dependencies=[...]`, da rota ou do FastAPI.
+# Roda antes de validar o body: pedido com 422 também conta.
 def limit_by_ip(name: str, limit: int) -> Any:
     def check(request: Request) -> None:
         check_rate_limit(f"{name}:{client_ip(request)}", limit)

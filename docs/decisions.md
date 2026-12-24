@@ -11,6 +11,9 @@ Uma linha por decisão. Para mudar, edite a linha e explique no commit. Agente q
 | Fase 1 sem automação, caixa de entrada, relatório nem permissão fina | Escopo aprovado em `docs/database.md` |
 | Monolito modular: `model`, `view`, `controller` por módulo, sem repository | É o que o código faz; o acesso ao banco já está nos helpers de `app/core/shared_db.py` |
 | API síncrona (`def` e `Session`) | `async def` com `Session` síncrona trava o event loop |
+| Limite de tentativas na própria API: um geral por IP em `app/main.py` e, só em rota sensível, um mais apertado no decorator | Rota nova já nasce coberta e a exceção fica visível na rota. Nginx e `slowapi` seriam ferramenta nova; tabela de caminhos na `main.py` perde o limite sem erro quando a rota muda de nome |
+| Limite geral de 3000 pedidos por IP a cada 15 minutos | Estimativa, sem medição de uso: folga para um escritório inteiro no mesmo IP. Ajuste quando houver tráfego real |
+| Contagem de tentativas na memória do processo | Sem Redis na stack, e hoje roda um processo só. Com 2 ou mais, cada um conta separado: trocar antes por Redis ou tabela |
 | Testes em SQLite na memória | Rodam sem Docker. Testcontainers está instalado para o que só existir no Postgres |
 
 ## Padrão proposto
@@ -39,4 +42,4 @@ Pergunte antes de escolher.
 - Superadmin nas telas: a lista vem com todas as empresas e criar pede `company_id`. Falta decidir se há seletor de empresa.
 - `is_main` do funil: um só por empresa?
 - Paginação das listas. Hoje nenhuma pagina.
-- Como o frontend é servido em produção e quem atende `/api`. Com proxy na frente, o uvicorn precisa de `--forwarded-allow-ips`; sem isso todos chegam com o mesmo IP e dividem o limite de tentativas de login.
+- Como o frontend é servido em produção e quem atende `/api`. Com proxy na frente, o uvicorn precisa de `--forwarded-allow-ips`; sem isso todos chegam com o mesmo IP, dividem o limite geral, e a API inteira responde 429 para todo mundo. Resolver antes do primeiro deploy.

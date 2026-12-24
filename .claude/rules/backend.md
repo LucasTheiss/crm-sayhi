@@ -51,7 +51,20 @@ Use os helpers de `app/core/shared_db.py`; não escreva `select` com filtro de e
 | 404 | Não existe ou é de outra empresa |
 | 409 | Unique ou FK, via `commit_or_409` |
 | 422 | Formato; o Pydantic responde sozinho |
-| 429 | Tentativas demais: `dependencies=[limit_by_ip(nome, limite)]` ou `limit_by_user` no decorator, de `app/core/rate_limit.py`. `check_rate_limit` no corpo só quando a chave ou a condição depende do body |
+| 429 | Tentativas demais, via `app/core/rate_limit.py` |
+
+## Limite de tentativas
+
+Rota comum não escreve nada: o limite geral por IP em `app/main.py` já cobre. Só ganha limite próprio a rota que testa segredo (senha, token) ou manda e-mail:
+
+| Contar por | Como |
+|---|---|
+| IP, em rota sem login | `dependencies=[limit_by_ip("reset", 20)]` no decorator |
+| Usuário logado | `dependencies=[limit_by_user("email-change", 5)]` no decorator |
+| Campo do body, ou só em certa condição | `check_rate_limit(f"forgot:{body.email}", 5)` no corpo ou no `service.py` |
+
+- O primeiro argumento é a chave da contagem: nome repetido em duas rotas soma as duas.
+- O decorator roda antes de validar o body, então pedido com 422 também gasta tentativa.
 
 ## Camadas
 
@@ -59,4 +72,4 @@ Rota chama helper de `core` e model direto. Sem repository e sem classe de servi
 
 ## Imports
 
-Model novo entra em `app/modules/__init__.py`; Alembic e testes só enxergam o que está lá. Não importe `controller` nesse arquivo: fecha ciclo com `core/auth.py`.
+Model novo entra em `app/modules/__init__.py`; Alembic e testes só enxergam o que está lá. Não importe `controller` nesse arquivo: fecha ciclo com `core/auth.py`. `core/auth.py` também não importa `core/rate_limit.py`, que já importa ele.

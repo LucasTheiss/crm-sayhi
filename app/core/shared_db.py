@@ -9,7 +9,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.auth import assert_company_access, is_superadmin
 from app.core.database import Base
-from app.modules import User
+from app.modules import Company, User
 
 
 # Na rota de lista: page: Annotated[Page, Depends()]
@@ -64,6 +64,21 @@ def list_company_scoped[T: Base](
         query = query.where(column == company_id)
     query = query.order_by(*inspect(model).primary_key).limit(page.limit).offset(page.offset)
     return list(db.scalars(query))
+
+
+def resolve_company_id(db: Session, current: User, company_id: int | None) -> int:
+    if company_id is None:
+        if current.company_id is None:
+            raise HTTPException(status_code=400, detail="Informe company_id")
+        return current.company_id
+    assert_company_access(current, company_id)
+    get_or_404(db, Company, company_id)
+    return company_id
+
+
+def assert_same_company(db: Session, model: type[Base], target: int, company_id: int) -> None:
+    if getattr(get_or_404(db, model, target), "company_id", None) != company_id:
+        raise HTTPException(status_code=404, detail=f"Registro de {model.__name__} não encontrado")
 
 
 def assert_company_scoped(model: type[Base]) -> None:

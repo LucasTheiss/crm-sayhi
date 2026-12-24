@@ -4,6 +4,10 @@
 
 - A FK de `users.company_id` foi criada sem nome em `f496830961fe`, e o downgrade dessa migration quebra. Só se resolve editando ela (`drop_constraint("users_company_id_fkey", ...)`), e a regra proíbe editar migration que está na `main`: falta o dono do projeto liberar a exceção.
 
+## leads
+
+- Quando `leads` ganhar `loss_reason_id`: testar que excluir um motivo de perda em uso dá 409, e exigir o motivo ao mover o lead para a etapa `lost`.
+
 ## antes do primeiro deploy
 
 - Enviar um e-mail de verdade: o SMTP só foi testado com servidor simulado (`tests/test_email.py`).

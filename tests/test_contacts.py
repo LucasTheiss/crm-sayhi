@@ -1,0 +1,241 @@
+from datetime import UTC, datetime
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from app.modules import Contact, Task
+from app.modules.tasks.enums import TaskType
+
+
+async def my_id(client: AsyncClient, headers: dict) -> int:
+    return (await client.get("/users/me", headers=headers)).json()["id"]
+
+
+@pytest.fixture
+async def body(client: AsyncClient, user_header: dict) -> dict:
+    return {
+        "responsible_user_id": await my_id(client, user_header),
+        "name": "Ana",
+        "phone": "+55 11 99999-0000",
+        "email": "ana@example.com",
+    }
+
+
+@pytest.fixture
+async def outsider_id(client: AsyncClient, superadmin_header: dict, other_company: dict) -> int:
+    user = {"name": "Bia", "email": "bia@example.com", "password": "secret123"}
+    created = await client.post(
+        "/users", headers=superadmin_header, json={**user, "company_id": other_company["id"]}
+    )
+    return created.json()["id"]
+
+
+async def create_contact(client: AsyncClient, headers: dict, body: dict) -> dict:
+    created = await client.post("/contacts", headers=headers, json=body)
+    assert created.status_code == 201, created.text
+    return created.json()
+
+
+@pytest.mark.asyncio
+async def test_crud(
+    client: AsyncClient, admin_header: dict, user_header: dict, test_company: dict, body: dict
+) -> None:
+    contact = await create_contact(client, user_header, body)
+    assert contact == {
+        "id": contact["id"],
+        "company_id": test_company["id"],
+        **body,
+        "created_at": contact["created_at"],
+    }
+    path = f"/contacts/{contact['id']}"
+
+    assert (await client.get("/contacts", headers=user_header)).json() == [contact]
+    assert (await client.get(path, headers=user_header)).json() == contact
+
+    changes = {"name": "Bia", "responsible_user_id": await my_id(client, admin_header)}
+    updated = await client.patch(path, headers=user_header, json=changes)
+    assert updated.status_code == 200
+    assert updated.json() == {**contact, **changes}
+    assert (await client.get(path, headers=user_header)).json() == updated.json()
+
+    assert (await client.delete(path, headers=user_header)).status_code == 204
+    assert (await client.get(path, headers=user_header)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_only_phone_and_email_are_optional(
+    client: AsyncClient, user_header: dict, body: dict
+) -> None:
+    empty = {"phone": None, "email": None}
+    contact = await create_contact(client, user_header, body)
+    updated = await client.patch(
+        f"/contacts/{contact['id']}", headers=user_header, json=dict.fromkeys(body)
+    )
+    assert updated.status_code == 200
+    assert updated.json() == {**contact, **empty}
+
+    required = {k: v for k, v in body.items() if k not in empty}
+    created = await create_contact(client, user_header, required)
+    assert created == {**contact, **empty, "id": created["id"], "created_at": created["created_at"]}
+    for field in required:
+        missing = {k: v for k, v in body.items() if k != field}
+        refused = await client.post("/contacts", headers=user_header, json=missing)
+        assert refused.status_code == 422, field
+
+
+@pytest.mark.asyncio
+async def test_validation(client: AsyncClient, user_header: dict, body: dict) -> None:
+    path = f"/contacts/{(await create_contact(client, user_header, body))['id']}"
+    for changes in (
+        {"name": ""},
+        {"name": "   "},
+        {"name": "x" * 201},
+        {"phone": "9" * 31},
+        {"email": "invalido"},
+    ):
+        created = await client.post("/contacts", headers=user_header, json={**body, **changes})
+        assert created.status_code == 422, changes
+        updated = await client.patch(path, headers=user_header, json=changes)
+        assert updated.status_code == 422, changes
+
+
+# sem o módulo custom_fields para validar, o campo não entra nem sai
+@pytest.mark.asyncio
+async def test_custom_fields_are_ignored(
+    client: AsyncClient, db: Session, user_header: dict, body: dict
+) -> None:
+    changes = {"custom_fields": {"cpf": "1"}}
+    contact = await create_contact(client, user_header, {**body, **changes})
+    assert "custom_fields" not in contact
+    updated = await client.patch(f"/contacts/{contact['id']}", headers=user_header, json=changes)
+    assert updated.json() == contact
+    assert db.scalars(select(Contact.custom_fields)).all() == [{}]
+
+
+@pytest.mark.asyncio
+async def test_company_scope(
+    client: AsyncClient,
+    superadmin_header: dict,
+    user_header: dict,
+    other_company: dict,
+    outsider_id: int,
+    body: dict,
+) -> None:
+    own = await create_contact(client, user_header, body)
+    outside_body = {
+        **body,
+        "company_id": other_company["id"],
+        "responsible_user_id": outsider_id,
+    }
+    outside = await create_contact(client, superadmin_header, outside_body)
+    path = f"/contacts/{outside['id']}"
+
+    assert (await client.get("/contacts", headers=user_header)).json() == [own]
+    for method, url, payload in (
+        ("GET", f"/contacts?company_id={other_company['id']}", None),
+        ("POST", "/contacts", outside_body),
+        ("GET", path, None),
+        ("PATCH", path, {"name": "x"}),
+        ("DELETE", path, None),
+    ):
+        response = await client.request(method, url, headers=user_header, json=payload)
+        assert response.status_code == 404, (method, url)
+
+    without_company = await client.post("/contacts", headers=superadmin_header, json=body)
+    assert without_company.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_responsible_is_from_the_company_of_the_contact(
+    client: AsyncClient,
+    superadmin_header: dict,
+    user_header: dict,
+    test_company: dict,
+    outsider_id: int,
+    body: dict,
+) -> None:
+    path = f"/contacts/{(await create_contact(client, user_header, body))['id']}"
+    # nem o superadmin, que alcança todas as empresas, passa de uma para a outra
+    for headers in (user_header, superadmin_header):
+        for responsible in (outsider_id, await my_id(client, superadmin_header), 999):
+            changes = {"responsible_user_id": responsible}
+            created = await client.post(
+                "/contacts",
+                headers=headers,
+                json={**body, **changes, "company_id": test_company["id"]},
+            )
+            assert created.status_code == 404, responsible
+            updated = await client.patch(path, headers=headers, json=changes)
+            assert updated.status_code == 404, responsible
+
+
+@pytest.mark.asyncio
+async def test_responsible_deleted_by_another_request(
+    client: AsyncClient,
+    admin_header: dict,
+    user_header: dict,
+    body: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = f"/contacts/{(await create_contact(client, user_header, body))['id']}"
+    admin_id = await my_id(client, admin_header)
+    commit = Session.commit
+
+    def commit_with_rival(db: Session) -> None:
+        # texto puro: a Session não fica sabendo, como se fosse outro pedido
+        assert db.execute(text(f"DELETE FROM users WHERE id = {admin_id}")).rowcount == 1
+        commit(db)
+
+    monkeypatch.setattr(Session, "commit", commit_with_rival)
+    for method, url in (("POST", "/contacts"), ("PATCH", path)):
+        response = await client.request(
+            method, url, headers=user_header, json={**body, "responsible_user_id": admin_id}
+        )
+        assert response.status_code == 409, method
+
+
+@pytest.mark.asyncio
+async def test_delete_with_dependents(
+    client: AsyncClient,
+    db: Session,
+    superadmin_header: dict,
+    user_header: dict,
+    test_company: dict,
+    body: dict,
+) -> None:
+    contact = await create_contact(client, user_header, body)
+    responsible = body["responsible_user_id"]
+    in_use = await client.delete(f"/users/{responsible}", headers=superadmin_header)
+    assert in_use.status_code == 409
+
+    db.add(
+        Task(
+            company_id=test_company["id"],
+            contact_id=contact["id"],
+            responsible_user_id=responsible,
+            type=TaskType.CALL,
+            text="Ligar",
+            due_at=datetime(2026, 12, 31, tzinfo=UTC),
+            is_completed=False,
+            result="",
+        )
+    )
+    db.commit()
+    # as tarefas do contato vão junto
+    deleted = await client.delete(f"/contacts/{contact['id']}", headers=user_header)
+    assert deleted.status_code == 204
+    assert db.scalars(select(Task)).all() == []
+
+
+@pytest.mark.asyncio
+async def test_requires_login(client: AsyncClient, body: dict) -> None:
+    for method, url in (
+        ("GET", "/contacts"),
+        ("POST", "/contacts"),
+        ("GET", "/contacts/1"),
+        ("PATCH", "/contacts/1"),
+        ("DELETE", "/contacts/1"),
+    ):
+        assert (await client.request(method, url, json=body)).status_code == 401, (method, url)

@@ -16,7 +16,8 @@ async def test_task_targets_exactly_one_record(
     db: Session, client: AsyncClient, superadmin_header: dict, test_company: dict
 ) -> None:
     me = (await client.get("/users/me", headers=superadmin_header)).json()
-    db.add_all([Lead(id=1), Contact(id=1)])
+    contact = Contact(id=1, company_id=test_company["id"], responsible_user_id=me["id"], name="Ana")
+    db.add_all([Lead(id=1), contact])
     db.commit()
 
     for target, valid in (

@@ -72,7 +72,6 @@ def create_user(
     )
     db.add(user)
     commit_or_409(db, integrity_detail)
-    db.refresh(user)
     return user
 
 

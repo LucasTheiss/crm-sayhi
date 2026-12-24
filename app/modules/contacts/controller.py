@@ -34,7 +34,6 @@ def create_contact(
     contact = Contact(company_id=company_id, **body.model_dump(exclude={"company_id"}))
     db.add(contact)
     commit_or_409(db, responsible_detail)
-    db.refresh(contact)
     return contact
 
 

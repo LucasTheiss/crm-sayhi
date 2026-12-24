@@ -25,7 +25,6 @@ def create_company(
     company = Company(name=body.name)
     db.add(company)
     commit_or_409(db, integrity_detail)
-    db.refresh(company)
     return company
 
 

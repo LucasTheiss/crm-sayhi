@@ -32,7 +32,6 @@ def create_tag(
     tag = Tag(company_id=company_id, **body.model_dump(exclude={"company_id"}))
     db.add(tag)
     commit_or_409(db, duplicate_detail)
-    db.refresh(tag)
     return tag
 
 

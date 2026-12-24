@@ -32,7 +32,6 @@ def create_loss_reason(
     reason = LossReason(company_id=company_id, name=body.name)
     db.add(reason)
     commit_or_409(db, duplicate_detail)
-    db.refresh(reason)
     return reason
 
 

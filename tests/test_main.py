@@ -84,6 +84,37 @@ async def test_invalid_body_is_422_and_is_not_echoed(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("table", ["users", "companies", "loss_reasons", "tags", "contacts"])
+async def test_create_while_another_request_deletes(
+    client: AsyncClient,
+    superadmin_header: dict,
+    user_header: dict,
+    test_company: dict,
+    monkeypatch: pytest.MonkeyPatch,
+    table: str,
+) -> None:
+    me = (await client.get("/users/me", headers=user_header)).json()
+    # um body só para todos: cada rota ignora o campo que não é dela
+    body = {
+        "company_id": test_company["id"],
+        "name": "Nova",
+        "email": "nova@example.com",
+        "password": "secret123",
+        "color": "#ff0000",
+        "responsible_user_id": me["id"],
+    }
+    commit = Session.commit
+
+    def commit_with_rival(db: Session) -> None:
+        commit(db)
+        db.execute(text(f"DELETE FROM {table} WHERE name = 'Nova'"))
+
+    monkeypatch.setattr(Session, "commit", commit_with_rival)
+    created = await client.post(f"/{table}", headers=superadmin_header, json=body)
+    assert created.status_code == 201, created.text
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("table", ["users", "companies"])
 @pytest.mark.parametrize(("deleted_first", "status"), [(True, 404), (False, 200)])
 async def test_update_while_another_request_deletes(

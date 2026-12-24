@@ -9,6 +9,10 @@
 - Quando `leads` ganhar `loss_reason_id`: testar que excluir um motivo de perda em uso dá 409, e exigir o motivo ao mover o lead para a etapa `lost`.
 - Quando `leads` ganhar `contact_id`: testar que excluir um contato com lead dá 409.
 
+## tasks
+
+- Ao criar as rotas de `tasks`, criar os índices junto. A tabela nasceu sem os de `docs/database.md` (um por lead, um por contato) e sem um que comece por `company_id`. Sem eles, listar varre as tarefas de todas as empresas, e excluir um contato também. Hoje nenhuma rota grava nela.
+
 ## taggings
 
 - Quando `taggings` existir: testar que excluir uma tag em uso dá 409.

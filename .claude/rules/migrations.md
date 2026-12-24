@@ -7,7 +7,7 @@ paths:
 
 # Models e migrations
 
-Tabelas, campos e relações vêm de `docs/database.md`. Model e migration entram no mesmo commit.
+Tabelas, campos e relações vêm de `docs/database.md`. Model e migration entram no mesmo commit. Mudança aprovada na modelagem atualiza ali o diagrama, as Regras e o `database.png`, também nesse commit.
 
 ## Colunas
 
@@ -33,7 +33,8 @@ type: Mapped[TaskType] = mapped_column(  # class TaskType(StrEnum), em enums.py
 - Tamanhos: nome de pessoa, contato ou lead 200; nome de configuração (tag, etapa, funil, motivo) 100; e-mail 320; telefone 30; cor 7 (`#rrggbb`); texto longo `Text`.
 - `JSONB` direto, sem `with_variant`: o SQLite dos testes aceita.
 - Unique de negócio inclui a empresa: `UniqueConstraint("company_id", "name", name="uq_tags_company_id_name")`.
-- Lead ou contato, exatamente um (`tasks`, `history`, `taggings`): `CheckConstraint("(lead_id IS NULL) <> (contact_id IS NULL)", name="ck_tasks_target")`. O `num_nonnulls` de `docs/database.md` não existe no SQLite dos testes.
+- Tabela que cresce com o uso (`leads`, `tasks`, `history`) tem índice que começa por `company_id`; unique com a empresa já serve. Sem ele, listar 20 registros de uma empresa pequena varre os de todas: 12 ms contra 0,04 ms, em 300 mil linhas.
+- Lead ou contato, exatamente um (`tasks`, `history`, `taggings`): `CheckConstraint("(lead_id IS NULL) <> (contact_id IS NULL)", name="ck_tasks_target")`. Sem `num_nonnulls`: o SQLite dos testes não tem.
 
 ## Migration
 

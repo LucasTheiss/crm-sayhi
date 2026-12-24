@@ -5,7 +5,8 @@
 | Entidade | O que é |
 |---|---|
 | `companies` | Tenant: a empresa que usa o CRM. Todo dado pertence a uma company. |
-| `users` | Usuários do tenant (vendedores, admin). |
+| `users` | Usuários do tenant (vendedores, admin). Sem empresa, é o superadmin. |
+| `user_tokens` | Links de uso único mandados por e-mail: nova senha e troca de e-mail. Guarda só o hash. |
 | `pipelines` | Funil. Um tenant tem vários. |
 | `pipeline_stages` | Etapa do funil (coluna do kanban). Todo funil tem 1 etapa de entrada, 1 `won` e 1 `lost`. |
 | `contacts` | A pessoa (nome, telefone, email). |
@@ -20,7 +21,8 @@
 
 ```mermaid
 erDiagram
-    COMPANIES ||--|{ USERS : "tem"
+    COMPANIES |o--o{ USERS : "tem (null = superadmin)"
+    USERS ||--o{ USER_TOKENS : "links de e-mail"
     COMPANIES ||--|{ PIPELINES : "tem"
     COMPANIES ||--o{ CONTACTS : "tem"
     COMPANIES ||--o{ LEADS : "tem"
@@ -51,18 +53,27 @@ erDiagram
 
     COMPANIES {
         int id PK
-        string name
+        string name UK "sem diferenciar maiúscula"
         datetime created_at
     }
     USERS {
         int id PK
-        int company_id FK
+        int company_id FK "null = superadmin"
         string name
         string email UK
         string password_hash
         string role "admin|user"
         bool is_active
         datetime created_at
+    }
+    USER_TOKENS {
+        int id PK
+        int user_id FK
+        string type "password_reset|email_change"
+        string token_hash UK
+        string new_email "nullable"
+        datetime expires_at
+        datetime used_at "nullable"
     }
     PIPELINES {
         int id PK
@@ -82,15 +93,15 @@ erDiagram
     LOSS_REASONS {
         int id PK
         int company_id FK
-        string name
+        string name "único na empresa"
     }
     CONTACTS {
         int id PK
         int company_id FK
         int responsible_user_id FK
         string name
-        string phone
-        string email
+        string phone "nullable"
+        string email "nullable, único na empresa"
         jsonb custom_fields
         datetime created_at
     }
@@ -123,7 +134,7 @@ erDiagram
     TAGS {
         int id PK
         int company_id FK
-        string name
+        string name "único na empresa"
         string color
     }
     TAGGINGS {
@@ -156,9 +167,14 @@ erDiagram
     }
 ```
 
+`database.png` é este diagrama. Mudou aqui, gere de novo: `npx -p @mermaid-js/mermaid-cli@11 mmdc -i docs/database.md -o docs/database.png -w 2400 -s 2`, e troque a imagem pelo `docs/database-1.png` que sai.
+
 ## Regras
 
-- **Isolamento de tenant:** toda tabela de negócio tem `company_id`; toda query filtra por ele.
+- **Isolamento de tenant:** toda tabela de negócio tem `company_id`; toda query filtra por ele. `pipeline_stages` e `taggings` não têm: a empresa é a do funil e a da tag.
+- **Usuário:** `company_id` nulo é só do superadmin. Quem sai é desativado (`is_active`): não faz mais nada no sistema nem pode ser escolhido como responsável.
+- **Repetição:** e-mail de usuário é único no sistema; nome de empresa também, sem diferenciar maiúscula. Nome de tag, nome de motivo de perda e e-mail de contato são únicos dentro da empresa. Contato sem e-mail não repete ninguém. Todo e-mail é gravado em minúscula.
+- **Exclusão:** excluir lead ou contato apaga as tarefas, o histórico e os vínculos de tag dele. Usuário responsável por algum registro não pode ser excluído, só desativado.
 - **Funil:** cada pipeline nasce com 3 etapas fixas (entrada, `won`, `lost`); exatamente 1 `won` e 1 `lost` por pipeline. `leads.stage_id` deve pertencer a `leads.pipeline_id` (validado na aplicação).
 - **Funil fixado:** `is_pinned` põe o funil no topo da lista, para a empresa inteira. Pode haver vários; a ordem é fixados primeiro, depois `sort`.
 - **Perda:** lead em etapa `lost` exige `loss_reason_id`; entrar em `won`/`lost` preenche `closed_at`.
@@ -176,7 +192,7 @@ CREATE TABLE history (
   type       text NOT NULL,
   payload    jsonb,
   created_at timestamptz NOT NULL DEFAULT now(),
-  CHECK (num_nonnulls(lead_id, contact_id) = 1)
+  CHECK ((lead_id IS NULL) <> (contact_id IS NULL))
 );
 CREATE INDEX ON history (lead_id, created_at)    WHERE lead_id IS NOT NULL;
 CREATE INDEX ON history (contact_id, created_at) WHERE contact_id IS NOT NULL;

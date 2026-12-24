@@ -16,7 +16,9 @@ Uma linha por decisão. Para mudar, edite a linha e explique no commit. Agente q
 | Contagem de tentativas na memória do processo | Sem Redis na stack, e hoje roda um processo só. Com 2 ou mais, cada um conta separado: trocar antes por Redis ou tabela |
 | Nome de empresa é único sem diferenciar maiúscula, por índice em `lower(name)` | `EMPRESA` e `Empresa` são o mesmo cliente |
 | Usuário desligado é desativado (`is_active`), não excluído | Quem é responsável por tarefa não pode ser excluído sem perder o histórico |
+| Token leva a marca da senha e o `is_active`, comparados com o banco a cada pedido | Trocar a senha ou desativar derruba a sessão na hora, sem guardar lista de tokens. Limite: reativar em menos de 12 horas revalida o token antigo; se foi invasão, troque a senha antes |
 | Lista paginada por `limit` (50, até 200) e `offset`, e o corpo continua sendo só a lista | É o mais simples que serve a tabela com filtro. Total, quando uma tela pedir, vai em cabeçalho, sem mudar o corpo. `history` pede cursor: recebe itens no topo o tempo todo |
+| Campo desconhecido no body é ignorado | Padrão do Pydantic: o campo nunca chega ao banco. Custo: nome digitado errado num PATCH responde 200 sem mudar nada |
 | Testes em SQLite na memória; o que só o Postgres mostra, em `tests/test_postgres.py` com Testcontainers | SQLite roda sem Docker e em segundos. Trava de linha, limite de inteiro e migration só se provam no banco real |
 
 ## Padrão proposto

@@ -31,6 +31,7 @@ Use os helpers de `app/core/shared_db.py`; não escreva `select` com filtro de e
 `resolve_company_id` e `assert_same_company` entram com o primeiro módulo que precisar: `.claude/skills/new-module/setup.md`.
 
 - Toda lista é paginada por `Page`: `?limit=` (50, até 200) e `?offset=`. O corpo é a lista, sem envelope.
+- Depois de `commit_or_409` num PATCH, devolva o objeto sem `db.refresh`: outro pedido pode ter excluído a linha, e reler daria 500.
 - Outra empresa responde 404, igual a inexistente. 403 confirmaria que o id existe.
 - Todo id do body (`contact_id`, `stage_id`, `responsible_user_id`) é conferido, em POST e PATCH. Sem isso, um lead aponta para contato de outro cliente.
 - Tabela sem `company_id` (`pipeline_stages`, `taggings`): busque o pai com `get_company_scoped` antes de ler ou gravar.
@@ -50,7 +51,7 @@ Use os helpers de `app/core/shared_db.py`; não escreva `select` com filtro de e
 |---|---|
 | 400 | Pedido válido que a regra de negócio proíbe |
 | 403 | Registro da empresa, papel sem permissão |
-| 404 | Não existe ou é de outra empresa |
+| 404 | Não existe, é de outra empresa ou foi excluído durante a edição (`commit_or_409` cuida) |
 | 409 | Unique ou FK, via `commit_or_409` |
 | 422 | Formato; o Pydantic responde sozinho, e `app/main.py` cobre o valor que o Postgres recusa (id grande demais, `\u0000`) |
 | 429 | Tentativas demais, via `app/core/rate_limit.py` |

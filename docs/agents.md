@@ -50,6 +50,8 @@ Medição de 2026-12-22: Haiku 5.5, módulo `contacts`, 11 checagens que o agent
 | Erros de mypy no módulo | 0 em todas | 9, 8 e 6 |
 | Custo por rodada | US$ 0,04 a 0,10 | US$ 0,03 |
 
+Medição de 2026-12-24, depois da paginação e dos testes em Postgres: Haiku 5.5, módulo `loss_reasons`, 1 rodada, US$ 0,05. Gates e 7 checagens que o agente não via (paginação, id grande, `null` no PATCH, duplicado com espaço, editar e excluir ao mesmo tempo) passaram. Falhou o passo 8 da rotina: a resposta final foi o relatório da revisão, em inglês.
+
 Sem index, falhou o que só ele diz: data com fuso e superadmin informando a empresa. O que as rodadas ensinaram:
 
 - **Divergência entre rodadas é decisão que falta.** `custom_fields` saiu de três jeitos até virar linha em `decisions.md`.

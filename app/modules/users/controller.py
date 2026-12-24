@@ -25,6 +25,7 @@ from app.modules.users.service import (
     confirm_current_password,
     consume_token,
     issue_token,
+    revoke_tokens,
 )
 from app.modules.users.view import (
     EmailChangeConfirm,
@@ -81,12 +82,16 @@ def login(body: LoginBody, request: Request, db: Annotated[Session, Depends(get_
         user = User(password_hash=UNKNOWN_USER_HASH)
     if not user.verify_password(body.password):
         raise HTTPException(status_code=401, detail="E-mail ou senha inválidos")
+    if not user.is_active:  # depois da senha: quem erra não descobre que a conta existe
+        raise HTTPException(
+            status_code=403, detail="Conta desativada, fale com o administrador da empresa"
+        )
     return TokenView(access_token=access_token(user))
 
 
 def _send_reset_link(db: Session, email: str) -> None:
     user = db.scalar(select(User).where(User.email == email))
-    if user is None:
+    if user is None or not user.is_active:
         return
     token = issue_token(db, user, TokenType.PASSWORD_RESET)
     db.commit()  # sem commit_or_409: a resposta já saiu
@@ -189,7 +194,7 @@ def get_user(
     return get_company_scoped(db, current, User, user_id)
 
 
-ALL_USER_FIELDS = frozenset({"name", "email", "password", "role"})
+ALL_USER_FIELDS = frozenset({"name", "email", "password", "role", "is_active"})
 
 
 def _allowed_user_fields(current: User, target: User) -> frozenset[str]:
@@ -198,7 +203,8 @@ def _allowed_user_fields(current: User, target: User) -> frozenset[str]:
     if current.id == target.id:
         return frozenset({"password"})  # e-mail só por /me/email/change-request
     if current.role == "admin":
-        return frozenset({"name"})
+        # admin não desativa outro admin, igual a excluir
+        return frozenset({"name"} if target.role == "admin" else {"name", "is_active"})
     raise HTTPException(status_code=403, detail="Sem permissão para editar este usuário")
 
 
@@ -216,6 +222,8 @@ def update_user(
         raise HTTPException(status_code=403, detail="Campo não permitido para este usuário")
     if current.id == user.id and changes.get("role", user.role) != user.role:
         raise HTTPException(status_code=400, detail="Você não pode mudar o próprio papel")
+    if current.id == user.id and changes.get("is_active") is False:
+        raise HTTPException(status_code=400, detail="Você não pode desativar a própria conta")
     if user.company_id is None and changes.get("role") == "user":
         # sem empresa, o usuário comum passaria no filtro dos superadmins
         raise HTTPException(
@@ -227,6 +235,8 @@ def update_user(
     email = changes.pop("email", None)
     for field, value in changes.items():
         setattr(user, field, value)
+    if changes.get("is_active") is False:
+        revoke_tokens(db, user)
     if password is not None:
         change_password(db, user, password)
     if email is not None:

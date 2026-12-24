@@ -26,6 +26,7 @@ class UserUpdate(_LowerEmail):
     password: str | None = Field(default=None, min_length=8, max_length=128)
     current_password: str | None = Field(default=None, max_length=128)  # só na própria conta
     role: Literal["admin", "user"] | None = None
+    is_active: bool | None = None
 
 
 class LoginBody(_LowerEmail):
@@ -63,6 +64,7 @@ class UserView(BaseModel):
     email: str
     company_id: int | None
     role: str
+    is_active: bool
 
 
 class TokenView(BaseModel):

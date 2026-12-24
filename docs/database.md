@@ -61,6 +61,7 @@ erDiagram
         string email UK
         string password_hash
         string role "admin|user"
+        bool is_active
         datetime created_at
     }
     PIPELINES {

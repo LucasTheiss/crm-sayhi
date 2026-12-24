@@ -24,6 +24,7 @@ def access_token(user: User) -> str:
     payload = {
         "sub": str(user.id),
         "pwd": _password_mark(user),
+        "active": user.is_active,
         "exp": datetime.now(UTC) + TOKEN_TTL,
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
@@ -47,7 +48,12 @@ def get_current_user(
     except (jwt.PyJWTError, KeyError, ValueError):
         raise HTTPException(status_code=401, detail="Token inválido") from None
     user = db.get(User, user_id)
-    if user is None or payload.get("pwd") != _password_mark(user):
+    # compara com o banco a cada pedido: trocar a senha ou desativar derruba a sessão aberta
+    if (
+        user is None
+        or payload.get("pwd") != _password_mark(user)
+        or payload.get("active") != user.is_active
+    ):
         raise HTTPException(status_code=401, detail="Token inválido")
     return user
 

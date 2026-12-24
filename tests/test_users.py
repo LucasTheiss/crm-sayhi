@@ -110,6 +110,7 @@ async def test_invalid_tokens(client: AsyncClient, superadmin_header: dict) -> N
         signed({"sub": "1", "pwd": mark, "exp": datetime.now(UTC) - timedelta(seconds=1)}),
         access_token(User(id=999, password="secret123")),
         signed({"sub": "1", "exp": future}),
+        signed({"sub": "1", "pwd": mark, "exp": future}),
     ]
     for token in tokens:
         me = await client.get("/users/me", headers={"Authorization": f"Bearer {token}"})
@@ -452,6 +453,40 @@ async def test_update_authorizations(
 
 
 @pytest.mark.asyncio
+async def test_deactivate_authorizations(
+    client: AsyncClient,
+    superadmin_header: dict,
+    admin_header: dict,
+    user_header: dict,
+    test_company: dict,
+    other_company: dict,
+) -> None:
+    superadmin = await get_me(client, superadmin_header)
+    admin = await get_me(client, admin_header)
+    user = await get_me(client, user_header)
+    other_admin = await create_user(
+        client, superadmin_header, company_id=test_company["id"], role="admin"
+    )
+    outsider = await create_user(
+        client, superadmin_header, email="bia@example.com", company_id=other_company["id"]
+    )
+
+    for headers, target, status in (
+        (user_header, user, 403),
+        (user_header, admin, 403),
+        (admin_header, admin, 403),
+        (admin_header, other_admin, 403),
+        (admin_header, outsider, 404),
+        (superadmin_header, superadmin, 400),
+        (superadmin_header, other_admin, 200),
+    ):
+        response = await client.patch(
+            f"/users/{target['id']}", headers=headers, json={"is_active": False}
+        )
+        assert response.status_code == status, (target["email"], response.text)
+
+
+@pytest.mark.asyncio
 async def test_delete_authorizations(
     client: AsyncClient,
     superadmin_header: dict,
@@ -573,6 +608,35 @@ async def test_reset_password(
     assert (await client.get("/users/me", headers=user_header)).status_code == 401
     assert (await login(client, "user@example.com", "secret123")).status_code == 401
     assert (await login(client, "user@example.com", "nova12345")).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_deactivated_user_loses_access(
+    client: AsyncClient, admin_header: dict, user_header: dict, outbox: list
+) -> None:
+    user = await get_me(client, user_header)
+    assert user["is_active"] is True
+    path = f"/users/{user['id']}"
+    await forgot(client)
+    [(_, token)] = outbox
+
+    off = await client.patch(path, headers=admin_header, json={"is_active": False})
+    assert off.status_code == 200
+    assert off.json() == {**user, "is_active": False}
+
+    # cai a sessão aberta, o login e o link de senha, o já enviado e um novo
+    assert (await client.get("/users/me", headers=user_header)).status_code == 401
+    assert (await login(client, "user@example.com", "secret123")).status_code == 403
+    assert (await reset(client, token)).status_code == 400
+    await forgot(client)
+    assert len(outbox) == 1
+
+    # senha errada não revela que a conta existe
+    assert (await login(client, "user@example.com", "senhaerrada")).status_code == 401
+
+    on = await client.patch(path, headers=admin_header, json={"is_active": True})
+    assert on.json() == user
+    assert (await login(client, "user@example.com", "secret123")).status_code == 200
 
 
 @pytest.mark.asyncio

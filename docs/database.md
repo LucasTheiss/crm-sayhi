@@ -69,7 +69,7 @@ erDiagram
         int company_id FK
         string name
         int sort
-        bool is_main
+        bool is_pinned
     }
     PIPELINE_STAGES {
         int id PK
@@ -160,6 +160,7 @@ erDiagram
 
 - **Isolamento de tenant:** toda tabela de negócio tem `company_id`; toda query filtra por ele.
 - **Funil:** cada pipeline nasce com 3 etapas fixas (entrada, `won`, `lost`); exatamente 1 `won` e 1 `lost` por pipeline. `leads.stage_id` deve pertencer a `leads.pipeline_id` (validado na aplicação).
+- **Funil fixado:** `is_pinned` põe o funil no topo da lista, para a empresa inteira. Pode haver vários; a ordem é fixados primeiro, depois `sort`.
 - **Perda:** lead em etapa `lost` exige `loss_reason_id`; entrar em `won`/`lost` preenche `closed_at`.
 - **Lead × Contato:** N:1. Uma pessoa pode ter vários negócios; cada negócio tem uma pessoa.
 - **Campos personalizados:** definição em `custom_fields`; valor em `leads.custom_fields` / `contacts.custom_fields` (jsonb, chave = `code`), índice GIN.

@@ -76,6 +76,10 @@ async def test_list_and_get_are_company_scoped(
     for company in (test_company, other_company):
         fetched = await client.get(f"/companies/{company['id']}", headers=superadmin_header)
         assert fetched.json() == company
+        filtered = await client.get(
+            f"/companies?company_id={company['id']}", headers=superadmin_header
+        )
+        assert filtered.json() == [company]
     assert (await client.get("/companies/999", headers=superadmin_header)).status_code == 404
 
     # admin e user só veem a própria empresa
@@ -83,14 +87,16 @@ async def test_list_and_get_are_company_scoped(
         listed = await client.get("/companies", headers=headers)
         assert listed.status_code == 200
         assert listed.json() == [test_company]
+        filtered = await client.get(f"/companies?company_id={test_company['id']}", headers=headers)
+        assert filtered.json() == [test_company]
 
         fetched = await client.get(f"/companies/{test_company['id']}", headers=headers)
         assert fetched.status_code == 200
         assert fetched.json() == test_company
 
         for outside in (other_company["id"], 999):
-            fetched = await client.get(f"/companies/{outside}", headers=headers)
-            assert fetched.status_code == 404, outside
+            for path in (f"/companies/{outside}", f"/companies?company_id={outside}"):
+                assert (await client.get(path, headers=headers)).status_code == 404, path
 
 
 @pytest.mark.asyncio

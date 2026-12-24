@@ -136,7 +136,6 @@ def update_tag(
     for field, value in body.model_dump(exclude_unset=True, exclude_none=True).items():
         setattr(tag, field, value)
     commit_or_409(db, duplicate_detail)
-    db.refresh(tag)
     return tag
 
 

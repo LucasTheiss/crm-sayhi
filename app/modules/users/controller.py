@@ -168,7 +168,6 @@ def confirm_email_change(
         raise HTTPException(status_code=400, detail="Link de outra conta, entre com a conta certa")
     change_email(db, current, used.new_email)
     commit_or_409(db, integrity_detail)
-    db.refresh(current)
     return current
 
 
@@ -233,7 +232,6 @@ def update_user(
     if email is not None:
         change_email(db, user, email)
     commit_or_409(db, integrity_detail)
-    db.refresh(user)
     return user
 
 

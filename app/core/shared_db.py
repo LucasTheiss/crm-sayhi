@@ -4,6 +4,7 @@ from fastapi import HTTPException
 from sqlalchemy import inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.auth import assert_company_access, is_superadmin
 from app.core.database import Base
@@ -17,6 +18,9 @@ def commit_or_409(db: Session, detail: str) -> None:
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=409, detail=detail) from None
+    except StaleDataError:  # outro pedido excluiu o registro enquanto este editava
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Registro não encontrado") from None
 
 
 def get_or_404[T: Base](db: Session, model: type[T], target: int) -> T:

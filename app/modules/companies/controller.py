@@ -65,7 +65,6 @@ def update_company(
     if body.name is not None:
         company.name = body.name
     commit_or_409(db, integrity_detail)
-    db.refresh(company)
     return company
 
 

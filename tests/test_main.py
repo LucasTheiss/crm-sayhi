@@ -1,5 +1,6 @@
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import text
 from sqlalchemy.exc import DataError
 from sqlalchemy.orm import Session
 
@@ -39,3 +40,41 @@ async def test_invalid_body_is_422_and_is_not_echoed(
     assert short.status_code == 422
     assert short.json()["detail"][0]["loc"] == ["body", "password"]
     assert "curta" not in short.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("table", ["users", "companies"])
+@pytest.mark.parametrize(("deleted_first", "status"), [(True, 404), (False, 200)])
+async def test_update_while_another_request_deletes(
+    client: AsyncClient,
+    superadmin_header: dict,
+    monkeypatch: pytest.MonkeyPatch,
+    table: str,
+    deleted_first: bool,
+    status: int,
+) -> None:
+    company = await client.post("/companies", headers=superadmin_header, json={"name": "Nova"})
+    target = company.json()["id"]
+    if table == "users":
+        payload = {"name": "Ana", "email": "ana@example.com", "password": "secret123"}
+        user = await client.post(
+            "/users", headers=superadmin_header, json={**payload, "company_id": target}
+        )
+        target = user.json()["id"]
+
+    commit = Session.commit
+
+    def commit_with_rival(db: Session) -> None:
+        # texto puro: a Session não fica sabendo, como se fosse outro pedido
+        rival = text(f"DELETE FROM {table} WHERE id = {target}")
+        if deleted_first:
+            db.execute(rival)
+        commit(db)
+        if not deleted_first:
+            db.execute(rival)
+
+    monkeypatch.setattr(Session, "commit", commit_with_rival)
+    updated = await client.patch(
+        f"/{table}/{target}", headers=superadmin_header, json={"name": "Outro"}
+    )
+    assert updated.status_code == status, updated.text

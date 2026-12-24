@@ -29,4 +29,10 @@
 ## agentes
 
 - Ligar um hook `PostToolUse` com `ruff format` em `.claude/settings.json`, para a formatação não depender do agente. O modo automático não deixa o agente mudar esse arquivo: falta alguém aprovar.
+- Corrigir instruções que `tags` e `contacts` mostraram erradas ou incompletas. Falta aprovação: regra muda com alguém olhando.
+  - `AGENTS.md`, gate `uv run mypy <pastas que você mudou>`: falha em `tests/` (mais de 100 erros antigos) e em `alembic/` (1). O CI roda `uv run mypy`, sem argumento.
+  - Skill `new-module`, passo 3: `contacts` já tem as colunas. Só `leads` continua só com `id`.
+  - Skill `new-module`, "FK no body": no PATCH, conferir só se o valor não é `null`. Como está escrito, `null` dá 404 em vez de manter o valor.
+  - Skill `new-module`, exemplo de testes: faltam nome só com espaços (422) e PATCH para nome repetido (409).
+  - `.claude/rules/migrations.md`: coluna obrigatória em tabela que existe dispensa `server_default` quando nenhuma rota gravou nela, como a skill já diz.
 - Quando `tags` existir na API e no frontend, trocar o exemplo de `.claude/skills/new-module/SKILL.md` e `.claude/skills/new-screen/SKILL.md` por ponteiros para o código real.

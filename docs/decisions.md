@@ -46,6 +46,7 @@ Pergunte antes de escolher.
 
 - Cor da marca (`--primary` fica neutro) e tema padrão, claro ou escuro.
 - Superadmin nas telas: a lista vem com todas as empresas e criar pede `company_id`. Falta decidir se há seletor de empresa.
+- Contatos nasceram do jeito mais simples: aceitam responsável desativado, telefone em texto livre (até vazio), contato repetido na mesma empresa e e-mail com a maiúscula digitada (em `users` vira minúscula). Falta dizer se algum deve mudar.
 - Nome único de `tags` e `loss_reasons` diferencia maiúscula: `Quente` e `quente` convivem na mesma empresa. O de `companies` não diferencia. Falta decidir se os dois seguem `companies`.
 - Como o frontend é servido em produção e quem atende `/api`. Com proxy na frente, o uvicorn precisa de `--forwarded-allow-ips`; sem isso todos chegam com o mesmo IP, dividem o limite geral, e a API inteira responde 429 para todo mundo. Resolver antes do primeiro deploy.
 

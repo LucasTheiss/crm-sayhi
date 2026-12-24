@@ -4,6 +4,10 @@
 
 - A FK de `users.company_id` foi criada sem nome em `f496830961fe`, e o downgrade dessa migration quebra. Só se resolve editando ela (`drop_constraint("users_company_id_fkey", ...)`), e a regra proíbe editar migration que está na `main`: falta o dono do projeto liberar a exceção.
 
+## API
+
+- `db.refresh` depois de criar é desnecessário, e dá 500 se outro pedido excluir a linha entre o commit e a releitura. Está no POST de todos os módulos e no exemplo da skill `new-module`. Sem a linha, a suíte inteira passa, inclusive em Postgres. Tirar de todos num commit só.
+
 ## leads
 
 - Quando `leads` ganhar `loss_reason_id`: testar que excluir um motivo de perda em uso dá 409, e exigir o motivo ao mover o lead para a etapa `lost`.

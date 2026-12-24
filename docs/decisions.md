@@ -46,6 +46,7 @@ Pergunte antes de escolher.
 
 - Cor da marca (`--primary` fica neutro) e tema padrão, claro ou escuro.
 - Superadmin nas telas: a lista vem com todas as empresas e criar pede `company_id`. Falta decidir se há seletor de empresa.
+- Nome único de `tags` e `loss_reasons` diferencia maiúscula: `Quente` e `quente` convivem na mesma empresa. O de `companies` não diferencia. Falta decidir se os dois seguem `companies`.
 - Como o frontend é servido em produção e quem atende `/api`. Com proxy na frente, o uvicorn precisa de `--forwarded-allow-ips`; sem isso todos chegam com o mesmo IP, dividem o limite geral, e a API inteira responde 429 para todo mundo. Resolver antes do primeiro deploy.
 
 ### Módulos parados
@@ -58,6 +59,6 @@ Não implemente antes da decisão: cada um pede regra que não está em `docs/da
 | `pipeline_stages` | Rota própria com `pipeline_id` ou aninhada no funil. Se `won` e `lost` podem ser excluídas ou mudar de `type`. Como reordenar | Tabela sem `company_id` com CRUD próprio; regra entre linhas (1 `won` e 1 `lost` por funil) |
 | `leads` | Mover de etapa é PATCH ou rota própria. Reabrir limpa `closed_at` e `loss_reason_id`? `price` é obrigatório? | Regra entre tabelas em `service.py`; `updated_at` lido depois do PATCH. Depende de `pipelines` e `pipeline_stages` |
 | `tasks` | Concluir exige `result`? Dá para trocar o lead ou contato da tarefa? | Exatamente um entre `lead_id` e `contact_id` validado no body: o que for feito aqui vale para `taggings` e `history`. Depende de `leads` |
-| `taggings` | Formato da rota: criar e excluir o vínculo, ou enviar a lista de tags do lead ou contato | Tabela sem `company_id` com dois pais possíveis. Depende de `leads` e `tags` |
+| `taggings` | Formato da rota: criar e excluir o vínculo, ou enviar a lista de tags do lead ou contato. Excluir uma tag em uso é bloqueado (409, o que a rota de `tags` já supõe) ou apaga os vínculos junto? | Tabela sem `company_id` com dois pais possíveis. Depende de `leads` e `tags` |
 | `history` | Comentário pode ser editado ou excluído, e por quem | Paginação por cursor; evento automático gravado no commit de outro módulo. Depende de `leads` |
 | `custom_fields` | Formato de `options`. Quem gera `code`, e se ele muda. O que acontece com os valores gravados quando o campo é excluído ou muda de tipo | Validação do jsonb pela definição, em `leads` e `contacts` |

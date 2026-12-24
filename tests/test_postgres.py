@@ -22,7 +22,7 @@ from app.modules.users.service import issue_token
 @pytest.fixture(scope="module")
 def migrated() -> Iterator[Engine]:
     try:
-        container = PostgresContainer("postgres:16", driver="psycopg").start()
+        container = PostgresContainer("postgres:16", driver="psycopg")
     except DockerException:
         if os.environ.get("CI"):
             raise

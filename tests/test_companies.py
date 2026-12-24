@@ -48,18 +48,23 @@ async def test_name_validation(
 async def test_duplicate_name(
     client: AsyncClient, superadmin_header: dict, test_company: dict, other_company: dict
 ) -> None:
-    payload = {"name": test_company["name"]}
+    for name in (test_company["name"], test_company["name"].upper()):
+        created = await client.post("/companies", headers=superadmin_header, json={"name": name})
+        assert created.status_code == 409, name
 
-    created = await client.post("/companies", headers=superadmin_header, json=payload)
-    assert created.status_code == 409
-
-    updated = await client.patch(
-        f"/companies/{other_company['id']}", headers=superadmin_header, json=payload
-    )
-    assert updated.status_code == 409
+        updated = await client.patch(
+            f"/companies/{other_company['id']}", headers=superadmin_header, json={"name": name}
+        )
+        assert updated.status_code == 409, name
 
     listed = await client.get("/companies", headers=superadmin_header)
     assert {c["name"] for c in listed.json()} == {test_company["name"], other_company["name"]}
+
+    # mudar só a maiúscula do próprio nome não é duplicado
+    renamed = await client.patch(
+        f"/companies/{test_company['id']}", headers=superadmin_header, json={"name": "EMPRESA"}
+    )
+    assert renamed.json() == {**test_company, "name": "EMPRESA"}
 
 
 @pytest.mark.asyncio

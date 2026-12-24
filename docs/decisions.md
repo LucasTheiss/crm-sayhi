@@ -14,6 +14,7 @@ Uma linha por decisão. Para mudar, edite a linha e explique no commit. Agente q
 | Limite de tentativas na própria API: um geral por IP em `app/main.py` e, só em rota sensível, um mais apertado no decorator | Rota nova já nasce coberta e a exceção fica visível na rota. Nginx e `slowapi` seriam ferramenta nova; tabela de caminhos na `main.py` perde o limite sem erro quando a rota muda de nome |
 | Limite geral de 3000 pedidos por IP a cada 15 minutos | Estimativa, sem medição de uso: folga para um escritório inteiro no mesmo IP. Ajuste quando houver tráfego real |
 | Contagem de tentativas na memória do processo | Sem Redis na stack, e hoje roda um processo só. Com 2 ou mais, cada um conta separado: trocar antes por Redis ou tabela |
+| Nome de empresa é único sem diferenciar maiúscula, por índice em `lower(name)` | `EMPRESA` e `Empresa` são o mesmo cliente |
 | Usuário desligado é desativado (`is_active`), não excluído | Quem é responsável por tarefa não pode ser excluído sem perder o histórico |
 | Testes em SQLite na memória | Rodam sem Docker. Testcontainers está instalado para o que só existir no Postgres |
 

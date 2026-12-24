@@ -116,7 +116,7 @@ erDiagram
         string name
         numeric price
         jsonb custom_fields
-        datetime closed_at
+        datetime closed_at "nullable"
         datetime created_at
         datetime updated_at
     }

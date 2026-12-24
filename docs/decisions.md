@@ -1,55 +1,137 @@
 # Decisões
 
-Uma linha por decisão. Para mudar, edite a linha e explique no commit. Agente que precisou decidir algo fora daqui propõe a linha no resumo da tarefa.
+O que foi escolhido, em vez de quê, por qual motivo e a que custo. Para mudar uma, edite aqui e explique no commit. Agente que precisou decidir algo fora daqui propõe a decisão no resumo da tarefa.
 
-## Valem
+**Não servem como motivo:** "o código já faz assim", "é o padrão da biblioteca", "é mais simples". Escreva a alternativa descartada, o que se ganha, o que se perde e o fato que faria mudar de ideia. O que não passa nesse teste vai para Em aberto.
 
-| Decisão | Por quê |
-|---|---|
-| Modelo Kommo: `Lead` é o negócio, `Contact` a pessoa, `Company` o tenant. Sem empresa-cliente na fase 1 | Menor modelo que reproduz o Kommo; empresa-cliente entra depois como tabela e FK opcional |
-| `tasks`, `history` e `taggings` ligam a lead ou contato por duas FKs e um CHECK | Mantém FK de verdade; tabela polimórfica não tem |
-| Fase 1 sem automação, caixa de entrada, relatório nem permissão fina | Escopo aprovado em `docs/database.md` |
-| Monolito modular: `model`, `view`, `controller` por módulo, sem repository | É o que o código faz; o acesso ao banco já está nos helpers de `app/core/shared_db.py` |
-| API síncrona (`def` e `Session`) | `async def` com `Session` síncrona trava o event loop |
-| Limite de tentativas na própria API: um geral por IP em `app/main.py` e, só em rota sensível, um mais apertado no decorator | Rota nova já nasce coberta e a exceção fica visível na rota. Nginx e `slowapi` seriam ferramenta nova; tabela de caminhos na `main.py` perde o limite sem erro quando a rota muda de nome |
-| Limite geral de 3000 pedidos por IP a cada 15 minutos | Estimativa, sem medição de uso: folga para um escritório inteiro no mesmo IP. Ajuste quando houver tráfego real |
-| Contagem de tentativas na memória do processo | Sem Redis na stack, e hoje roda um processo só. Com 2 ou mais, cada um conta separado: trocar antes por Redis ou tabela |
-| Nome de empresa é único sem diferenciar maiúscula, por índice em `lower(name)` | `EMPRESA` e `Empresa` são o mesmo cliente |
-| Usuário desligado é desativado (`is_active`), não excluído, e não faz mais nada: não entra, a sessão aberta cai e o link de senha é recusado | Quem é responsável por contato ou tarefa não pode ser excluído sem perder o histórico. `tests/test_main.py` confere toda rota, inclusive a de módulo novo |
-| Token leva a marca da senha e o `is_active`, comparados com o banco a cada pedido | Trocar a senha ou desativar derruba a sessão na hora, sem guardar lista de tokens. Limite: reativar em menos de 12 horas revalida o token antigo; se foi invasão, troque a senha antes |
-| Lista paginada por `limit` (50, até 200) e `offset`, e o corpo continua sendo só a lista | É o mais simples que serve a tabela com filtro. Total, quando uma tela pedir, vai em cabeçalho, sem mudar o corpo. `history` pede cursor: recebe itens no topo o tempo todo |
-| Campo desconhecido no body é ignorado | Padrão do Pydantic: o campo nunca chega ao banco. Custo: nome digitado errado num PATCH responde 200 sem mudar nada |
-| E-mail é gravado em minúscula (`Email`, de `app/core/types.py`). Telefone de contato é texto livre | `Ana@x.com` e `ana@x.com` são a mesma caixa. Telefone tem ramal e país, e nenhuma regra depende do formato |
-| `responsible_user_id` do body tem de ser de usuário ativo: `assert_responsible`, 400. O registro que já era de quem foi desativado continua com ele até alguém trocar | Quem está desativado não entra, então ninguém cuidaria do registro. Recusar a desativação de quem tem contato atrasaria o corte do acesso |
-| Excluir contato apaga as tarefas dele | Tarefa exige um lead ou contato (`ck_tasks_target`), então não sobrevive sozinha |
-| Funil tem `is_pinned` (favorito fixado no topo da lista), não `is_main`; pode haver vários por empresa | Serve para achar rápido os funis mais usados, e nenhuma regra depende de um principal. `list_company_scoped` ordena por id: ganha a ordem como argumento quando `pipelines` for criado |
-| Testes em SQLite na memória; o que só o Postgres mostra, em `tests/test_postgres.py` com Testcontainers | SQLite roda sem Docker e em segundos. Trava de linha, limite de inteiro e migration só se provam no banco real |
+*(proposta)* marca o que um agente escolheu e o dono do projeto ainda não confirmou. Siga do mesmo jeito.
 
-## Padrão proposto
+Os números são de 2026-12-24: Postgres 16 em Docker num notebook, com 300 mil contatos, 100 mil deles de uma empresa só.
 
-Escolhidos na criação do index para nenhum agente decidir sozinho. Siga; o dono do projeto pode trocar qualquer um.
+## Arquitetura
 
-| Padrão | Por quê |
-|---|---|
-| Data e hora com fuso, `DateTime(timezone=True)` | Sem fuso, API em UTC e navegador no Brasil mostram 3 horas de diferença |
-| Enum grava o valor (`call`) | É o que `docs/database.md` descreve; o SQLAlchemy grava o nome (`CALL`) por padrão |
-| Funil, etapas, motivos de perda e campos personalizados: só admin grava. Contatos, leads, tarefas, tags e histórico: qualquer usuário da empresa | Configuração afeta a empresa inteira |
-| `custom_fields` de lead e contato: a coluna nasce com a tabela, mas a API só aceita e devolve quando o módulo `custom_fields` existir para validar | Dict livre grava chave e tipo que ninguém definiu |
-| Um nome só por módulo na pasta, na rota, na feature e na chave do TanStack: `loss_reasons` | Achar tudo com uma busca |
-| Superadmin informa `company_id` ao criar; os outros usam a própria empresa | Igual a `create_user` |
-| shadcn/ui (Radix, preset Nova) sobre Tailwind | `stack.txt` prevê os dois; os componentes vêm com teclado e leitor de tela prontos |
-| `react-router` em modo declarativo | A stack não tinha roteador; este é o de menor configuração |
-| Token em `localStorage` | A API devolve o bearer no corpo. Cookie `httpOnly` é mais seguro contra XSS, mas muda o login e pede proteção CSRF |
-| Proxy `/api` no Vite | Dispensa CORS em desenvolvimento |
-| Node 22 | Igual ao CI, e `react-router` 8 pede 22.22 ou mais novo |
+### Monolito modular: um processo e um banco, dividido por módulo
+
+- **Em vez de:** microsserviços, um por área.
+- **Motivo:** no CRM quase nada é lido ou gravado sozinho. Um card do funil cruza lead, contato, etapa, responsável e tags; perder um negócio grava o lead e o histórico juntos. Num banco só, isso é uma consulta e uma transação, e a FK impede que algo aponte para o que não existe. Em serviços separados não há FK nem transação entre os bancos: se um falha no meio, desfazer o outro vira código nosso. A latência também pesa: juntar cinco tabelas numa lista de 50 contatos levou 0,21 ms, e uma única chamada HTTP na mesma máquina, 1,3 ms.
+- **Custo:** tudo sobe, cai e escala junto. Um erro que derruba o processo derruba todas as áreas, e a fronteira entre módulos depende de disciplina.
+- **Rever quando:** uma parte tiver carga muito diferente do resto, como receber mensagens de WhatsApp, ou um time ficar esperando o deploy do outro. Tarefa lenta não é motivo: vai para fila (SQS, previsto em `stack.txt`).
+- **Fontes:** Martin Fowler, [MonolithFirst](https://martinfowler.com/bliki/MonolithFirst.html) e [Microservice Trade-Offs](https://martinfowler.com/articles/microservice-trade-offs.html).
+
+### Todas as empresas no mesmo banco, separadas por `company_id`
+
+- **Em vez de:** um banco ou um schema por empresa.
+- **Motivo:** uma migration e um pool de conexões atendem todas, e criar empresa é um INSERT. Com um schema por empresa, cada migration roda uma vez por cliente e pode parar com metade atualizada.
+- **Custo:** o isolamento depende de toda consulta filtrar, e uma esquecida mostra dado de outro cliente. Por isso o filtro fica só em `app/core/shared_db.py`, e todo módulo testa o 404 de outra empresa. Tabela que cresce precisa de índice que comece por `company_id`: sem ele, listar os 20 contatos de uma empresa pequena levou 12 ms; com ele, 0,04 ms. Uma empresa de uso pesado deixa as outras lentas, e restaurar o backup de um cliente só é trabalho manual.
+- **Rever quando:** um contrato exigir banco separado. Antes disso, a segunda barreira possível é o Row-Level Security do Postgres, que filtra por empresa mesmo quando a consulta esquece. Pede informar a empresa em cada transação e `FORCE ROW LEVEL SECURITY`, porque o [dono da tabela ignora a política](https://www.postgresql.org/docs/16/ddl-rowsecurity.html).
+
+### Rota usa a `Session` direto, sem camada de repository
+
+- **Em vez de:** uma classe por entidade entre a rota e o SQLAlchemy.
+- **Motivo:** a `Session` já faz esse papel: busca por id, lembra o que leu e grava tudo num commit só. A classe repassaria chamadas, com um único chamador cada. O que se repete de verdade (filtro por empresa, paginação, 404, 409) está uma vez em `app/core/shared_db.py`.
+- **Custo:** a regra de negócio conhece o SQLAlchemy. Trocar de ORM mexeria em todo controller, e testar uma regra sempre pede banco.
+- **Rever quando:** a mesma consulta não trivial aparecer em dois lugares: ela vira função no `service.py`. Repository, só com uma segunda fonte de dados para a mesma entidade.
+
+### API síncrona: rota `def` com `Session`
+
+- **Em vez de:** `async def` com `AsyncSession`.
+- **Motivo:** async ganha quando milhares de conexões ficam paradas esperando. Aqui a rota faz consultas curtas e responde. Em async, uma única chamada comum esquecida, ou o hash de senha (cerca de 100 ms), para todos os pedidos do processo. Em `def`, cada pedido tem a sua thread e só ele espera.
+- **Custo:** cada processo roda no máximo 15 consultas ao mesmo tempo, medido com 45 pedidos juntos (pool de 5 mais 10). Os outros esperam até 30 s e, sem vaga, dão 500.
+- **Rever quando:** houver websocket, resposta de IA em partes ou chamada lenta a API externa dentro da rota. Só aquela rota vira `async def`.
+
+### Sessão: JWT conferido no banco a cada pedido
+
+- **Em vez de:** JWT que vale até expirar, ou tabela de sessões.
+- **Motivo:** desativar alguém ou trocar a senha tem de cortar o acesso no pedido seguinte, e JWT puro só corta quando expira. O token leva a marca da senha e o `is_active`, comparados com o usuário no banco. Essa leitura já era necessária para saber empresa e papel, e custa 0,8 ms.
+- **Custo:** perde a vantagem do JWT de não ir ao banco; aqui ele só poupa criar e limpar uma tabela. Não dá para encerrar um aparelho só. Reativar em menos de 12 horas revalida o token antigo: se foi invasão, troque a senha antes.
+- **Rever quando:** pedirem para ver as sessões abertas ou encerrar uma delas: aí é tabela de sessões.
+
+### Limite de tentativas dentro da API, contado na memória
+
+- **Em vez de:** limite no proxy, biblioteca `slowapi`, ou contagem em Redis ou tabela.
+- **Motivo:** o que protege senha depende do que só a API sabe: o e-mail digitado e o usuário logado. O proxy vê o IP, que num escritório é o mesmo para todos. Na `slowapi`, a função que escolhe a chave recebe só o `Request`, sem o body validado: o limite por e-mail continuaria sendo código nosso. Rota nova já nasce com o limite geral, e a sensível mostra o dela no decorator. Contar em tabela transformaria toda leitura em gravação; Redis é mais um serviço que, fora do ar, trava o login ou o deixa sem limite.
+- **Custo:** reiniciar zera a contagem, e com N processos cada limite vale N vezes. A janela de 15 minutos é fixa: na virada cabem dois limites seguidos. Pedido recusado ainda ocupa a API, então isto não segura ataque de volume.
+- **Número sem medição:** o geral é 3000 por IP a cada 15 minutos, 200 por minuto. Com 20 pessoas no mesmo escritório, são 10 por minuto para cada uma. A tela de funil vai mostrar se basta.
+- **Rever quando:** for subir um segundo processo, ou uma segunda tarefa no ECS: troque por Redis antes.
+
+### Lista por `limit` e `offset`, e o corpo é só a lista
+
+- **Em vez de:** cursor, ou corpo `{items, total}`.
+- **Motivo:** tabela de CRM ordena por qualquer coluna e pula direto para a página 7. Offset faz os dois; cursor não pula página e pede uma chave para cada ordenação. O total só será contado quando uma tela pedir, porque o `count(*)` custou 15 ms, e vai em cabeçalho, sem quebrar quem já lê o corpo.
+- **Custo:** página funda é lenta, porque o banco lê e descarta o que pulou: 0,04 ms no começo, 4 ms no item 10 mil, 44 ms no 100 mil. Registro criado ou excluído entre uma página e outra faz linha repetir ou sumir.
+- **Rever quando:** a lista for rolagem sem fim. `history` já nasce com cursor: cresce sempre e recebe linha no topo o tempo todo.
+
+### Testes em SQLite, e em Postgres só o que o SQLite não prova
+
+- **Em vez de:** tudo em Postgres, como previa o `stack.txt`.
+- **Motivo:** rodam em qualquer máquina, sem Docker. Velocidade pesa pouco: os mesmos 78 testes somaram 34 s em SQLite e uns 50 s em Postgres, mais 8 s para subir o container.
+- **Custo:** o que só o Postgres mostra passa em silêncio até alguém escrever o teste em `tests/test_postgres.py`. Já escaparam assim id grande demais, `\u0000`, deadlock ao excluir usuário e edição simultânea, todos com 500.
+- **Rever quando:** agora. Em aberto recomenda a suíte inteira em Postgres no CI.
+
+### `Lead` é o negócio e `Contact` é a pessoa, como no Kommo
+
+- **Em vez de:** modelo Salesforce, em que o lead é a pessoa e a conversão o transforma em conta, contato e oportunidade.
+- **Motivo:** a mesma pessoa volta a comprar. Com o negócio separado dela, cada compra é um card novo, e nome e telefone ficam num lugar só. O card nasce no funil e anda, sem conversão copiando dados.
+- **Custo:** `Lead` aqui não é o que o mercado chama de lead, e confunde quem vem de outro CRM. Um negócio tem uma pessoa só, e contatos da mesma empresa-cliente não se agrupam: venda entre empresas fica mal representada.
+- **Rever quando:** o primeiro cliente vender para empresas. Entra uma tabela de empresa-cliente com FK opcional em `contacts` e `leads`, sem reescrever o que existe.
+
+### Tarefa, histórico e tag ligam a lead ou contato por duas FKs e um CHECK
+
+- **Em vez de:** um par genérico `entity_type` e `entity_id`.
+- **Motivo:** com FK, o banco recusa tarefa de lead que não existe e apaga as tarefas junto com ele. No par genérico, o banco não sabe de que tabela é o id, e cada exclusão depende de a API lembrar de limpar.
+- **Custo:** cada novo tipo de alvo pede coluna, índice e troca do CHECK nas três tabelas.
+- **Rever quando:** os alvos passarem de quatro ou cinco.
+
+### Campo personalizado em `jsonb`; na API, fechado até existir validação *(proposta)*
+
+- **Em vez de:** uma linha por valor numa tabela genérica, ou uma coluna nova por campo.
+- **Motivo:** um lead com 10 campos vem numa linha só, e o cliente cria campo sem migration. Na tabela genérica seriam 10 linhas a mais por lead, e um JOIN para cada campo do filtro. A API só aceita e devolve `custom_fields` quando o módulo existir para validar: valor gravado sem tipo só se corrige adivinhando.
+- **Custo:** o banco não garante tipo nem obrigatoriedade. O índice GIN acha valor igual, não faixa (`maior que 1000`). Coluna e índice nascem com a tabela, antes do uso: 4,5 MB de índice vazio nos 300 mil contatos.
+- **Rever quando:** filtrar por faixa virar rotina: índice próprio para aquele campo.
+
+### Usuário desligado é desativado, não excluído
+
+- **Em vez de:** excluir e deixar os registros sem responsável.
+- **Motivo:** contato, tarefa e histórico guardam quem responde e quem fez; excluir apagaria essa informação. O desativado não faz mais nada: não entra, a sessão aberta cai e o link de senha é recusado. `tests/test_main.py` confere toda rota, inclusive a de módulo novo.
+- **Custo:** o e-mail continua ocupado: quem volta é reativado, não cadastrado de novo. Os dados pessoais ficam, e um pedido de exclusão (LGPD) vai exigir anonimizar à mão.
+- **Rever quando:** chegar o primeiro pedido desses.
+
+## Regras de negócio
+
+| Regra | Motivo | Custo aceito |
+|---|---|---|
+| Nome de empresa é único sem diferenciar maiúscula, por índice em `lower(name)` | `EMPRESA` e `Empresa` são o mesmo cliente, e duas contas dividiriam os dados dele. No banco, a regra vale até para dois pedidos ao mesmo tempo, e o nome fica como foi digitado | Acento ainda diferencia: `Acao` e `Ação` são duas empresas |
+| E-mail é gravado em minúscula (`Email`, de `app/core/types.py`) e não se repete entre contatos da mesma empresa | É o único campo que identifica a pessoa: nome tem homônimo e telefone é texto livre. Travar agora é possível; com repetidos já gravados, seria preciso limpar antes | Duas pessoas não dividem um `financeiro@cliente.com`: a segunda fica sem e-mail |
+| E-mail de usuário é único no sistema inteiro, não por empresa | O login pede só e-mail e senha: com o mesmo e-mail em duas empresas, não daria para saber em qual entrar | Quem trabalha para duas empresas precisa de dois e-mails |
+| Telefone de contato é texto livre | O cadastro não trava por formato: cabe ramal, número de fora do país e recado | Não dá para achar repetido por telefone, e ligar ao WhatsApp vai exigir normalizar o que já foi gravado |
+| `responsible_user_id` do body tem de ser de usuário ativo (`assert_responsible`, 400). O que já era de quem saiu continua com ele até alguém trocar | Quem está desativado não entra, e ninguém cuidaria do registro. Recusar a desativação até transferir tudo deixaria o acesso aberto nesse tempo | Nenhuma lista mostra hoje o que ficou com quem saiu |
+| Excluir contato apaga as tarefas dele | Tarefa exige lead ou contato (`ck_tasks_target`), e recusar a exclusão obrigaria a apagar uma por uma | É definitivo, sem lixeira, e qualquer usuário da empresa pode |
+| Funil tem favoritos fixados no topo (`is_pinned`), vários por empresa, sem um principal | Uma empresa usa mais de um funil no dia a dia, e um principal único só serviria a um deles | Lead que chegar por formulário não tem funil padrão: vai ter de dizer qual. `list_company_scoped`, que ordena por id, ganha a ordem como argumento com `pipelines` |
+| Funil, etapas, motivos de perda e campos personalizados: só admin grava. Contatos, leads, tarefas, tags e histórico: qualquer usuário da empresa *(proposta)* | Configuração muda o trabalho de todos; o registro do dia a dia não pode esperar o admin | Vendedor edita e exclui contato do colega, e nada registra quem fez |
+| Superadmin informa `company_id` ao criar; os outros usam a própria empresa *(proposta)* | Ele não pertence a nenhuma empresa, e adivinhar gravaria dado no cliente errado | Toda tela de criação precisa de um seletor que só ele usa |
+| Campo desconhecido no body é ignorado | Num deploy, tela nova e API antiga convivem: recusar travaria o formulário inteiro. Não há risco de gravar o que não devia, porque só campo declarado chega ao banco | Nome digitado errado num PATCH responde 200 sem mudar nada |
+| Fase 1 sem automação, caixa de entrada, relatório nem permissão fina | Automação reage à mudança de etapa e relatório lê o histórico: os dois dependem de uma base que ainda muda. O histórico entra já, porque evento não gravado não se recupera | O CRM ainda não conversa com o cliente: WhatsApp e e-mail ficam fora |
+
+## Convenções
+
+| Convenção | Motivo | Custo aceito |
+|---|---|---|
+| Data e hora com fuso, `DateTime(timezone=True)` *(proposta)* | Guarda o instante, e cada navegador mostra a hora local. Sem fuso no JSON, o JavaScript lê o horário como local: 12:00 em UTC apareceria como 12:00 no Brasil, e não 9:00 | Data sem hora, como aniversário, não cabe: use `Date`. O SQLite perde o fuso, então teste que depende dele vai em Postgres |
+| Enum é texto com CHECK e grava o valor (`call`) *(proposta)* | No enum nativo do Postgres não se remove valor, e o novo não pode ser usado na transação que o cria. Com CHECK, muda tudo numa migration, e SQL, API e tela falam a mesma palavra | Ocupa mais espaço que o nativo, e trocar o CHECK relê a tabela inteira |
+| Um nome só por módulo na pasta, na rota, na feature e na chave do TanStack: `loss_reasons` *(proposta)* | Uma busca mostra banco, API e tela de uma vez, e renomear não deixa parte para trás | URL com sublinhado, quando o costume é hífen |
+| shadcn/ui (Radix, preset Nova) sobre Tailwind *(proposta)* | O código do componente fica no repo, então o visual muda sem brigar com a biblioteca, e teclado e leitor de tela vêm prontos do Radix. MUI e Ant trazem aparência própria, difícil de desfazer | Correção não chega por `npm update`: é trazer e conferir à mão |
+| `react-router` em modo declarativo *(proposta)* | Buscar dado já é do TanStack Query, com cache e erro; os outros modos têm loaders que fariam o mesmo trabalho de novo | A tela só começa a buscar depois de montar, e parâmetro de URL é texto sem tipo |
+| Tela e API no mesmo endereço, com a API em `/api`; em desenvolvimento, pelo proxy do Vite *(proposta)* | Sem CORS, não há lista de origens para manter nem pedido `OPTIONS` extra, e um cookie de sessão funciona sem liberar envio entre sites | Em produção alguém tem de servir os dois juntos: ver Em aberto |
 
 ## Em aberto
 
 Pergunte antes de escolher.
 
+- **Onde o navegador guarda o token.** A receita de telas usa `localStorage`: é imune a CSRF, mas qualquer script da página lê o token e o usa de outra máquina por até 12 horas, e a [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html) recomenda não guardar sessão ali. **Recomendado:** cookie `HttpOnly` com `SameSite`, que o script não lê. Custa mudar o login e `get_current_user`, criar a rota de sair e cuidar do CSRF. É mais barato agora: nenhuma tela usa o token ainda.
+- **Suíte inteira em Postgres no CI.** **Recomendado:** sim. Os 78 testes que hoje rodam em SQLite passaram em Postgres sem mudar nada, e o CI já sobe o container. Custa uns 15 s por execução. Na máquina de cada um, continua o SQLite.
+- **Versão do Node.** A 22, do CI e da receita de telas, sai de suporte em 2027-04-30. **Recomendado:** 26, a LTS atual, com suporte até 2029-04-30 ([calendário](https://github.com/nodejs/release)); `npm ci` e `npm run build` passam nela. Até decidir, siga a 22.
 - Cor da marca (`--primary` fica neutro) e tema padrão, claro ou escuro.
 - Superadmin nas telas: a lista vem com todas as empresas e criar pede `company_id`. Falta decidir se há seletor de empresa.
-- Contato repetido: a mesma empresa pode ter dois com nome, telefone e e-mail iguais. Falta decidir se o e-mail repetido é recusado (409).
 - Nome único de `tags` e `loss_reasons` diferencia maiúscula: `Quente` e `quente` convivem na mesma empresa. O de `companies` não diferencia. Falta decidir se os dois seguem `companies`.
 - Como o frontend é servido em produção e quem atende `/api`. Com proxy na frente, o uvicorn precisa de `--forwarded-allow-ips`; sem isso todos chegam com o mesmo IP, dividem o limite geral, e a API inteira responde 429 para todo mundo. Resolver antes do primeiro deploy.
 
@@ -61,7 +143,7 @@ Não implemente antes da decisão: cada um pede regra que não está em `docs/da
 |---|---|---|
 | `pipelines` | Nome e cor das 3 etapas que nascem com o funil. Excluir funil sem lead apaga as etapas junto? | Criar em duas tabelas de uma vez; ordem por `is_pinned` e `sort` em `list_company_scoped` |
 | `pipeline_stages` | Rota própria com `pipeline_id` ou aninhada no funil. Se `won` e `lost` podem ser excluídas ou mudar de `type`. Como reordenar | Tabela sem `company_id` com CRUD próprio; regra entre linhas (1 `won` e 1 `lost` por funil) |
-| `leads` | Mover de etapa é PATCH ou rota própria. Reabrir limpa `closed_at` e `loss_reason_id`? `price` é obrigatório? | Regra entre tabelas em `service.py`; `updated_at` lido depois do PATCH. Depende de `pipelines` e `pipeline_stages` |
+| `leads` | Mover de etapa é PATCH ou rota própria. Reabrir limpa `closed_at` e `loss_reason_id`? `price` é obrigatório? Excluir contato que tem lead é recusado (409, o que a rota de `contacts` já supõe) ou deixa o lead sem contato? | Regra entre tabelas em `service.py`; `updated_at` lido depois do PATCH. Depende de `pipelines` e `pipeline_stages` |
 | `tasks` | Concluir exige `result`? Dá para trocar o lead ou contato da tarefa? | Exatamente um entre `lead_id` e `contact_id` validado no body: o que for feito aqui vale para `taggings` e `history`. Depende de `leads` |
 | `taggings` | Formato da rota: criar e excluir o vínculo, ou enviar a lista de tags do lead ou contato. Excluir uma tag em uso é bloqueado (409, o que a rota de `tags` já supõe) ou apaga os vínculos junto? | Tabela sem `company_id` com dois pais possíveis. Depende de `leads` e `tags` |
 | `history` | Comentário pode ser editado ou excluído, e por quem | Paginação por cursor; evento automático gravado no commit de outro módulo. Depende de `leads` |

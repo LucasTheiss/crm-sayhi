@@ -94,6 +94,6 @@ Use Node 22, como o CI. Num Node mais antigo o `npm` avisa `EBADENGINE` e segue:
 
 6. `src/App.tsx` com `BrowserRouter`, `Routes` e `Route` de `react-router`.
 
-7. Tela `/login`, em `features/users/`: `POST /users/login`, grava `access_token` como `token` no `localStorage`, chama `queryClient.clear()` (senão aparecem dados do usuário anterior) e vai para a tela pedida. No mesmo `api.ts`, `meQuery` (`GET /users/me`) entrega o papel do usuário. Sem login nenhuma tela abre, então isto entra na tarefa mesmo que o pedido seja outra tela.
+7. Tela `/login`, em `features/users/`: `POST /users/login`, grava `access_token` como `token` no `localStorage` (confirme antes: a escolha está em `docs/decisions.md`, Em aberto, e muda também o `api.ts`), chama `queryClient.clear()` (senão aparecem dados do usuário anterior) e vai para a tela pedida. No mesmo `api.ts`, `meQuery` (`GET /users/me`) entrega o papel do usuário. Sem login nenhuma tela abre, então isto entra na tarefa mesmo que o pedido seja outra tela.
 
 8. `npm run build` passa. Faça um commit só do setup e do login antes da tela pedida.

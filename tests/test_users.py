@@ -341,7 +341,7 @@ async def test_password_change(
 
 @pytest.mark.asyncio
 async def test_update_authorizations(
-    client: AsyncClient, superadmin_header: dict, admin_header: dict, user_header: dict
+    client: AsyncClient, db: Session, superadmin_header: dict, admin_header: dict, user_header: dict
 ) -> None:
     superadmin = await get_me(client, superadmin_header)
     admin = await get_me(client, admin_header)
@@ -385,6 +385,18 @@ async def test_update_authorizations(
     assert demoted.status_code == 400
     kept = await client.patch(path, headers=superadmin_header, json={"role": "admin"})
     assert kept.json() == superadmin
+
+    # nem outro superadmin: usuário comum sem empresa enxergaria os superadmins
+    other = User(name="outro", email="outro@example.com", password="secret123", role="admin")
+    db.add(other)
+    db.commit()
+    path = f"/users/{other.id}"
+    demoted = await client.patch(path, headers=superadmin_header, json={"role": "user"})
+    assert demoted.status_code == 400
+    kept = await client.patch(
+        path, headers=superadmin_header, json={"name": "novo", "role": "admin"}
+    )
+    assert (kept.status_code, kept.json()["name"]) == (200, "novo")
 
     # superadmin: edita todos os campos
     promoted = await client.patch(

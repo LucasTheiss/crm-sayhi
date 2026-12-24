@@ -217,6 +217,11 @@ def update_user(
         raise HTTPException(status_code=403, detail="Campo não permitido para este usuário")
     if current.id == user.id and changes.get("role", user.role) != user.role:
         raise HTTPException(status_code=400, detail="Você não pode mudar o próprio papel")
+    if user.company_id is None and changes.get("role") == "user":
+        # sem empresa, o usuário comum passaria no filtro dos superadmins
+        raise HTTPException(
+            status_code=400, detail="Superadmin não pode virar usuário comum, exclua a conta"
+        )
     if "password" in changes and current.id == user.id:
         confirm_current_password(user, body.current_password)
     password = changes.pop("password", None)

@@ -1,4 +1,8 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DataError
 
 from app.core.rate_limit import limit_by_ip
 from app.modules.companies.controller import controller as companies_controller
@@ -13,6 +17,21 @@ app.include_router(users_controller, prefix="/users", tags=["users"])
 app.include_router(companies_controller, prefix="/companies", tags=["companies"])
 app.include_router(contacts_controller, prefix="/contacts", tags=["contacts"])
 app.include_router(leads_controller, prefix="/leads", tags=["leads"])
+
+
+@app.exception_handler(RequestValidationError)
+def invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
+    # sem `input`: devolveria a senha digitada, e texto que não vira UTF-8 daria 500
+    errors = [{k: v for k, v in error.items() if k != "input"} for error in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
+
+
+# O Postgres recusou o valor: id maior que o inteiro da coluna ou texto com \u0000.
+@app.exception_handler(DataError)
+def invalid_value(_: Request, exc: DataError) -> JSONResponse:
+    return JSONResponse(
+        status_code=422, content={"detail": "Valor inválido, revise os dados enviados"}
+    )
 
 
 @app.get("/health")

@@ -3,7 +3,6 @@
 ## banco: divergências
 
 - A FK de `users.company_id` foi criada sem nome em `f496830961fe`, e o downgrade dessa migration quebra. Só se resolve editando ela (`drop_constraint("users_company_id_fkey", ...)`), e a regra proíbe editar migration que está na `main`: falta o dono do projeto liberar a exceção.
-- Id maior que 2147483647 (`GET /users/99999999999`) dá 500 no Postgres, `integer out of range`, em vez de 404. O SQLite dos testes não acusa.
 
 ## frontend
 

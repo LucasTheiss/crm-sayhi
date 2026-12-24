@@ -28,7 +28,7 @@ class UserUpdate(_LowerEmail):
 
 class LoginBody(_LowerEmail):
     email: EmailStr
-    password: str
+    password: str = Field(max_length=128)
 
 
 class EmailChangeRequest(_LowerEmail):

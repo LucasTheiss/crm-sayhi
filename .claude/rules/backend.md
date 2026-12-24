@@ -50,7 +50,7 @@ Use os helpers de `app/core/shared_db.py`; não escreva `select` com filtro de e
 | 403 | Registro da empresa, papel sem permissão |
 | 404 | Não existe ou é de outra empresa |
 | 409 | Unique ou FK, via `commit_or_409` |
-| 422 | Formato; o Pydantic responde sozinho |
+| 422 | Formato; o Pydantic responde sozinho, e `app/main.py` cobre o valor que o Postgres recusa (id grande demais, `\u0000`) |
 | 429 | Tentativas demais, via `app/core/rate_limit.py` |
 
 ## Limite de tentativas

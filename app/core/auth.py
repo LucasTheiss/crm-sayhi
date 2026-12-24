@@ -52,7 +52,7 @@ def get_current_user(
     if (
         user is None
         or payload.get("pwd") != _password_mark(user)
-        or payload.get("active") != user.is_active
+        or not (payload.get("active") and user.is_active)
     ):
         raise HTTPException(status_code=401, detail="Token inválido")
     return user

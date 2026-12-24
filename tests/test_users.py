@@ -12,6 +12,8 @@ from app.core.config import settings
 from app.main import app
 from app.modules import Lead, Task, User, UserToken
 from app.modules.tasks.enums import TaskType
+from app.modules.users.enums import TokenType
+from app.modules.users.service import issue_token
 
 NEW_EMAIL = "novo@example.com"
 INVALID_LINK = {"detail": "Link inválido ou expirado, peça outro"}
@@ -614,7 +616,7 @@ async def test_reset_password(
 
 @pytest.mark.asyncio
 async def test_deactivated_user_loses_access(
-    client: AsyncClient, admin_header: dict, user_header: dict, outbox: list
+    client: AsyncClient, db: Session, admin_header: dict, user_header: dict, outbox: list
 ) -> None:
     user = await get_me(client, user_header)
     assert user["is_active"] is True
@@ -632,6 +634,14 @@ async def test_deactivated_user_loses_access(
     assert (await reset(client, token)).status_code == 400
     await forgot(client)
     assert len(outbox) == 1
+
+    # nem com link emitido no mesmo instante da desativação, nem com token que já diz desativado
+    saved = db.get_one(User, user["id"])
+    late = issue_token(db, saved, TokenType.PASSWORD_RESET)
+    db.commit()
+    assert (await reset(client, late)).status_code == 403
+    headers = {"Authorization": f"Bearer {access_token(saved)}"}
+    assert (await client.get("/users/me", headers=headers)).status_code == 401
 
     # senha errada não revela que a conta existe
     assert (await login(client, "user@example.com", "senhaerrada")).status_code == 401

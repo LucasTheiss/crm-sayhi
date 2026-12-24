@@ -59,6 +59,13 @@ def consume_token(db: Session, token: str, type: TokenType) -> UserToken:
     return used
 
 
+def assert_active(user: User) -> None:
+    if not user.is_active:
+        raise HTTPException(
+            status_code=403, detail="Conta desativada, fale com o administrador da empresa"
+        )
+
+
 def confirm_current_password(user: User, password: str | None) -> None:
     if password is None:
         raise HTTPException(status_code=400, detail="Informe a senha atual")

@@ -1,9 +1,34 @@
+import re
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.main import app
 from app.modules import Company, User
+
+PUBLIC = {"/health", "/users/login", "/users/forgot-password", "/users/reset-password"}
+
+
+# rota de módulo novo entra sozinha
+@pytest.mark.asyncio
+async def test_deactivated_user_is_refused_by_every_route(
+    client: AsyncClient, superadmin_header: dict, user_header: dict
+) -> None:
+    me = (await client.get("/users/me", headers=user_header)).json()
+    off = await client.patch(
+        f"/users/{me['id']}", headers=superadmin_header, json={"is_active": False}
+    )
+    assert off.status_code == 200
+
+    paths = app.openapi()["paths"]
+    assert PUBLIC < paths.keys()
+    for path in paths.keys() - PUBLIC:
+        for method in paths[path]:
+            url = re.sub(r"\{\w+\}", "1", path)
+            refused = await client.request(method, url, headers=user_header, json={})
+            assert refused.status_code == 401, (method, path)
 
 
 @pytest.mark.asyncio

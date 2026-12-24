@@ -26,6 +26,7 @@ from app.modules.companies.model import Company
 from app.modules.users.enums import TokenType
 from app.modules.users.model import UNKNOWN_USER_HASH, User
 from app.modules.users.service import (
+    assert_active,
     change_email,
     change_password,
     confirm_current_password,
@@ -88,10 +89,7 @@ def login(body: LoginBody, request: Request, db: Annotated[Session, Depends(get_
         user = User(password_hash=UNKNOWN_USER_HASH)
     if not user.verify_password(body.password):
         raise HTTPException(status_code=401, detail="E-mail ou senha inválidos")
-    if not user.is_active:  # depois da senha: quem erra não descobre que a conta existe
-        raise HTTPException(
-            status_code=403, detail="Conta desativada, fale com o administrador da empresa"
-        )
+    assert_active(user)  # depois da senha: quem erra não descobre que a conta existe
     return TokenView(access_token=access_token(user))
 
 
@@ -128,7 +126,9 @@ def forgot_password(
 @controller.post("/reset-password", status_code=204, dependencies=[limit_by_ip("reset", 20)])
 def reset_password(body: ResetPassword, db: Annotated[Session, Depends(get_db)]) -> None:
     used = consume_token(db, body.token, TokenType.PASSWORD_RESET)
-    change_password(db, get_or_404(db, User, used.user_id), body.password)
+    user = get_or_404(db, User, used.user_id)
+    assert_active(user)  # o link pode ter saído no mesmo instante da desativação
+    change_password(db, user, body.password)
     commit_or_409(db, "Não foi possível trocar a senha, tente de novo")
 
 

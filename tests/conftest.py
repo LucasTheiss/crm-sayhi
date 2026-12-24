@@ -3,7 +3,7 @@ from collections.abc import AsyncIterator, Iterator
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import create_engine, event
+from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -18,7 +18,7 @@ from app.modules.users.model import User
 
 
 @pytest.fixture
-async def client() -> AsyncIterator[AsyncClient]:
+def engine() -> Iterator[Engine]:
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -26,7 +26,13 @@ async def client() -> AsyncIterator[AsyncClient]:
     )
     # SQLite ignora FK por padrão, Postgres não
     event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA foreign_keys=ON"))
-    User.metadata.create_all(engine)
+    Base.metadata.create_all(engine)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+async def client(engine: Engine) -> AsyncIterator[AsyncClient]:
     sessions = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
     def override_get_db() -> Iterator[Session]:
@@ -51,8 +57,6 @@ async def client() -> AsyncIterator[AsyncClient]:
             yield http
     finally:
         app.dependency_overrides.clear()
-        Base.metadata.drop_all(engine)
-        engine.dispose()
 
 
 @pytest.fixture

@@ -70,7 +70,7 @@ Modo padrão para todo código; se não estiver ativo, acione a skill `ponytail:
 
 Gates:
 
-- Python: `uv run ruff check --fix <arquivos>`, `uv run ruff format <arquivos>`, `uv run mypy <pastas que você mudou>`, `uv run pytest`
+- Python: `uv run ruff check --fix <arquivos>`, `uv run ruff format <arquivos>`, `uv run mypy <pastas que você mudou>`, `uv run pytest` (com o Docker ligado; sem ele, `tests/test_postgres.py` é pulado)
 - Migration: `uv run alembic heads` (uma só) e `uv run alembic upgrade head --sql` (não precisa de banco); com banco, `uv run alembic check`
 - Frontend: em `frontend/`, `npm run build`
 

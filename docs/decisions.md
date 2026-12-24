@@ -17,7 +17,7 @@ Uma linha por decisão. Para mudar, edite a linha e explique no commit. Agente q
 | Nome de empresa é único sem diferenciar maiúscula, por índice em `lower(name)` | `EMPRESA` e `Empresa` são o mesmo cliente |
 | Usuário desligado é desativado (`is_active`), não excluído | Quem é responsável por tarefa não pode ser excluído sem perder o histórico |
 | Lista paginada por `limit` (50, até 200) e `offset`, e o corpo continua sendo só a lista | É o mais simples que serve a tabela com filtro. Total, quando uma tela pedir, vai em cabeçalho, sem mudar o corpo. `history` pede cursor: recebe itens no topo o tempo todo |
-| Testes em SQLite na memória | Rodam sem Docker. Testcontainers está instalado para o que só existir no Postgres |
+| Testes em SQLite na memória; o que só o Postgres mostra, em `tests/test_postgres.py` com Testcontainers | SQLite roda sem Docker e em segundos. Trava de linha, limite de inteiro e migration só se provam no banco real |
 
 ## Padrão proposto
 

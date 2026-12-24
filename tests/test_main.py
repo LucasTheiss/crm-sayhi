@@ -1,26 +1,9 @@
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import text
-from sqlalchemy.exc import DataError
 from sqlalchemy.orm import Session
 
 from app.modules import Company, User
-
-
-@pytest.mark.asyncio
-async def test_value_refused_by_the_database_is_422(
-    client: AsyncClient, superadmin_header: dict, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # o SQLite aceita id enorme e \u0000, então o teste simula a recusa do Postgres
-    def refuse(*_: object) -> None:
-        raise DataError("INSERT", {}, Exception("integer out of range"))
-
-    monkeypatch.setattr(Session, "commit", refuse)
-    created = await client.post(
-        "/companies", headers=superadmin_header, json={"name": "Nova Empresa"}
-    )
-    assert created.status_code == 422
-    assert created.json() == {"detail": "Valor inválido, revise os dados enviados"}
 
 
 @pytest.mark.asyncio

@@ -139,20 +139,11 @@ async def test_order(client: AsyncClient, admin_header: dict, pipeline_id: int) 
     assert await put([c, a, b]) == 204
     assert await listed() == [c, a, b, won, lost]
 
-    # só as abertas, cada uma uma vez
-    outside = (
-        await list_stages(client, admin_header, await create_pipeline(client, admin_header))
-    )[0]["id"]
-    for ids in (
-        [],
-        [a, b],
-        [a, b, c, won],
-        [a, b, won],
-        [a, b, c, outside],
-        [a, b, c, c],
-        [a, b, b],
-    ):
-        assert await put(ids) == 400, ids
+    # os outros erros de lista são de `reorder`, já testado em test_pipelines.py
+    other = await create_pipeline(client, admin_header)
+    outside = (await list_stages(client, admin_header, other))[0]["id"]
+    for extra in (won, lost, outside):
+        assert await put([a, b, c, extra]) == 400, extra
     assert await listed() == [c, a, b, won, lost]
 
 

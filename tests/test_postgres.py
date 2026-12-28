@@ -126,3 +126,27 @@ async def test_reset_link_works_once_at_the_same_time(
         *(client.post("/users/reset-password", json=body) for _ in range(5))
     )
     assert sorted(r.status_code for r in answers) == [204, 400, 400, 400, 400]
+
+
+@pytest.mark.asyncio
+async def test_last_of_two_orders_at_the_same_time_wins(
+    client: AsyncClient, superadmin_header: dict, test_company: dict
+) -> None:
+    company = {"company_id": test_company["id"]}
+
+    async def create() -> int:
+        body = {**company, "name": "Vendas"}
+        return (await client.post("/pipelines", headers=superadmin_header, json=body)).json()["id"]
+
+    async def put(ids: list[int]) -> int:
+        body = {**company, "pipeline_ids": ids}
+        moved = await client.put("/pipelines/order", headers=superadmin_header, json=body)
+        return moved.status_code
+
+    a, b, c = [await create() for _ in range(3)]
+    for _ in range(20):
+        assert await put([a, b, c]) == 204
+        assert await asyncio.gather(put([c, b, a]), put([b, a, c])) == [204, 204]
+        listed = (await client.get("/pipelines", headers=superadmin_header)).json()
+        # a ordem inteira de um dos dois: sem trava, saía uma terceira que ninguém pediu
+        assert [row["id"] for row in listed] in ([c, b, a], [b, a, c])

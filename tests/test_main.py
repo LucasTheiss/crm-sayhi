@@ -84,7 +84,10 @@ async def test_invalid_body_is_422_and_is_not_echoed(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("table", ["users", "companies", "loss_reasons", "tags", "contacts"])
+@pytest.mark.parametrize(
+    "table",
+    ["users", "companies", "loss_reasons", "tags", "contacts", "pipelines", "pipeline_stages"],
+)
 async def test_create_while_another_request_deletes(
     client: AsyncClient,
     superadmin_header: dict,
@@ -94,6 +97,11 @@ async def test_create_while_another_request_deletes(
     table: str,
 ) -> None:
     me = (await client.get("/users/me", headers=user_header)).json()
+    pipeline = await client.post(
+        "/pipelines",
+        headers=superadmin_header,
+        json={"company_id": test_company["id"], "name": "Vendas"},
+    )
     # um body só para todos: cada rota ignora o campo que não é dela
     body = {
         "company_id": test_company["id"],
@@ -102,6 +110,7 @@ async def test_create_while_another_request_deletes(
         "password": "secret123",
         "color": "#ff0000",
         "responsible_user_id": me["id"],
+        "pipeline_id": pipeline.json()["id"],
     }
     commit = Session.commit
 

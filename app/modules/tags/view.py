@@ -1,8 +1,6 @@
 from pydantic import BaseModel, Field
 
-from app.core.types import Name
-
-HEX_COLOR = r"^#[0-9a-fA-F]{6}$"
+from app.core.types import HEX_COLOR, Name
 
 
 class TagCreate(BaseModel):

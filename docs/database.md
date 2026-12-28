@@ -8,7 +8,7 @@
 | `users` | Usuários do tenant (vendedores, admin). Sem empresa, é o superadmin. |
 | `user_tokens` | Links de uso único mandados por e-mail: nova senha e troca de e-mail. Guarda só o hash. |
 | `pipelines` | Funil. Um tenant tem vários. |
-| `pipeline_stages` | Etapa do funil (coluna do kanban). Todo funil tem 1 etapa de entrada, 1 `won` e 1 `lost`. |
+| `pipeline_stages` | Etapa do funil (coluna do kanban). Todo funil tem ao menos 1 `open` (a primeira na ordem é a de entrada), 1 `won` e 1 `lost`. |
 | `contacts` | A pessoa (nome, telefone, email). |
 | `leads` | O negócio: card que anda no funil, ligado a um contato. Uma pessoa pode ter vários leads ao longo do tempo. |
 | `custom_fields` | Definição dos campos opcionais por entidade. Valores ficam em `custom_fields` (jsonb) no lead/contato. |
@@ -23,7 +23,7 @@
 erDiagram
     COMPANIES |o--o{ USERS : "tem (null = superadmin)"
     USERS ||--o{ USER_TOKENS : "links de e-mail"
-    COMPANIES ||--|{ PIPELINES : "tem"
+    COMPANIES ||--o{ PIPELINES : "tem"
     COMPANIES ||--o{ CONTACTS : "tem"
     COMPANIES ||--o{ LEADS : "tem"
     COMPANIES ||--o{ CUSTOM_FIELDS : "define"
@@ -174,8 +174,8 @@ erDiagram
 - **Isolamento de tenant:** toda tabela de negócio tem `company_id`; toda query filtra por ele. `pipeline_stages` e `taggings` não têm: a empresa é a do funil e a da tag.
 - **Usuário:** `company_id` nulo é só do superadmin. Quem sai é desativado (`is_active`): não faz mais nada no sistema nem pode ser escolhido como responsável.
 - **Repetição:** e-mail de usuário é único no sistema; nome de empresa também, sem diferenciar maiúscula. Nome de tag, nome de motivo de perda e e-mail de contato são únicos dentro da empresa. Contato sem e-mail não repete ninguém. Todo e-mail é gravado em minúscula.
-- **Exclusão:** excluir lead ou contato apaga as tarefas, o histórico e os vínculos de tag dele. Usuário responsável por algum registro não pode ser excluído, só desativado.
-- **Funil:** cada pipeline nasce com 3 etapas fixas (entrada, `won`, `lost`); exatamente 1 `won` e 1 `lost` por pipeline. `leads.stage_id` deve pertencer a `leads.pipeline_id` (validado na aplicação).
+- **Exclusão:** excluir lead ou contato apaga as tarefas, o histórico e os vínculos de tag dele. Excluir funil apaga as etapas dele; funil ou etapa com lead não é excluído. Usuário responsável por algum registro não pode ser excluído, só desativado.
+- **Funil:** nasce com as etapas `Novo` (`open`), `Ganho` (`won`) e `Perdido` (`lost`). Tem sempre exatamente 1 `won`, 1 `lost` e ao menos 1 `open`; a primeira `open` na ordem é a de entrada. `leads.stage_id` deve pertencer a `leads.pipeline_id` (validado na aplicação).
 - **Funil fixado:** `is_pinned` põe o funil no topo da lista, para a empresa inteira. Pode haver vários; a ordem é fixados primeiro, depois `sort`.
 - **Perda:** lead em etapa `lost` exige `loss_reason_id`; entrar em `won`/`lost` preenche `closed_at`.
 - **Lead × Contato:** N:1. Uma pessoa pode ter vários negócios; cada negócio tem uma pessoa.

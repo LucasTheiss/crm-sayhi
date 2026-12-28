@@ -8,6 +8,7 @@
 
 - Quando `leads` ganhar `loss_reason_id`: testar que excluir um motivo de perda em uso dá 409, e exigir o motivo ao mover o lead para a etapa `lost`.
 - Quando `leads` ganhar `contact_id`: testar que excluir um contato com lead dá 409.
+- Quando `leads` ganhar `pipeline_id` e `stage_id`: testar que excluir funil ou etapa com lead dá 409.
 
 ## tasks
 

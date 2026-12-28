@@ -1,8 +1,8 @@
 from dataclasses import dataclass
-from typing import Annotated, Protocol, runtime_checkable
+from typing import Annotated, Any, Protocol, runtime_checkable
 
 from fastapi import HTTPException, Query
-from sqlalchemy import inspect, select
+from sqlalchemy import SQLColumnExpression, func, inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
@@ -51,7 +51,12 @@ def get_company_scoped[T: Base](
 
 
 def list_company_scoped[T: Base](
-    db: Session, current: User, model: type[T], page: Page, company_id: int | None = None
+    db: Session,
+    current: User,
+    model: type[T],
+    page: Page,
+    company_id: int | None = None,
+    *order_by: SQLColumnExpression[Any],  # o id vem sempre por último, para desempatar
 ) -> list[T]:
     assert_company_scoped(model)
     column = getattr(model, "company_id")  # Base não declara a coluna
@@ -62,8 +67,27 @@ def list_company_scoped[T: Base](
         query = query.where(column == current.company_id)
     elif company_id is not None:
         query = query.where(column == company_id)
-    query = query.order_by(*inspect(model).primary_key).limit(page.limit).offset(page.offset)
-    return list(db.scalars(query))
+    query = query.order_by(*order_by, *inspect(model).primary_key)
+    return list(db.scalars(query.limit(page.limit).offset(page.offset)))
+
+
+# `scope` são as colunas que separam uma lista da outra: company_id=1, pipeline_id=1
+def next_sort(db: Session, model: type[Base], **scope: Any) -> int:
+    last: int | None = db.scalar(select(func.max(getattr(model, "sort"))).filter_by(**scope))
+    return (last or 0) + 1
+
+
+# `ids` traz todos os registros da lista, na ordem nova
+def reorder(db: Session, model: type[Base], ids: list[int], **scope: Any) -> None:
+    query = select(model).filter_by(**scope).order_by(*inspect(model).primary_key)
+    # trava as linhas: de dois pedidos juntos vale o último inteiro, não uma mistura dos dois
+    rows: dict[int, Any] = {getattr(r, "id"): r for r in db.scalars(query.with_for_update())}
+    if sorted(ids) != sorted(rows):
+        raise HTTPException(
+            status_code=400, detail="A lista mudou, recarregue a página e ordene de novo"
+        )
+    for sort, target in enumerate(ids, start=1):
+        rows[target].sort = sort
 
 
 def resolve_company_id(db: Session, current: User, company_id: int | None) -> int:

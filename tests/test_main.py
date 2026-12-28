@@ -31,6 +31,27 @@ async def test_deactivated_user_is_refused_by_every_route(
             assert refused.status_code == 401, (method, path)
 
 
+# texto diferente contaria que o id existe em outra empresa
+@pytest.mark.asyncio
+async def test_id_from_other_company_answers_like_a_missing_one(
+    client: AsyncClient, superadmin_header: dict, admin_header: dict, other_company: dict
+) -> None:
+    body = {"company_id": other_company["id"], "name": "Vendas"}
+    created = await client.post("/pipelines", headers=superadmin_header, json=body)
+    pipeline_id = created.json()["id"]
+    stages = await client.get(
+        f"/pipeline_stages?pipeline_id={pipeline_id}", headers=superadmin_header
+    )
+    for table, outside in (
+        ("pipelines", pipeline_id),
+        ("pipeline_stages", stages.json()[0]["id"]),
+    ):
+        for target in (outside, 999):
+            refused = await client.get(f"/{table}/{target}", headers=admin_header)
+            assert refused.status_code == 404, (table, target)
+            assert refused.json() == {"detail": "Registro não encontrado"}, (table, target)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("path", ["/users", "/companies"])
 async def test_list_pagination(

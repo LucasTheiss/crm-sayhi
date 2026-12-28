@@ -34,7 +34,7 @@ def commit_or_409(db: Session, detail: str) -> None:
 def get_or_404[T: Base](db: Session, model: type[T], target: int) -> T:
     obj = db.get(model, target)
     if obj is None:
-        raise HTTPException(status_code=404, detail=f"Registro de {model.__name__} não encontrado")
+        raise HTTPException(status_code=404, detail="Registro não encontrado")
     return obj
 
 
@@ -102,7 +102,7 @@ def resolve_company_id(db: Session, current: User, company_id: int | None) -> in
 
 def assert_same_company(db: Session, model: type[Base], target: int, company_id: int) -> None:
     if getattr(get_or_404(db, model, target), "company_id", None) != company_id:
-        raise HTTPException(status_code=404, detail=f"Registro de {model.__name__} não encontrado")
+        raise HTTPException(status_code=404, detail="Registro não encontrado")
 
 
 def assert_responsible(db: Session, user_id: int, company_id: int) -> None:

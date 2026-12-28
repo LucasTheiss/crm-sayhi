@@ -10,7 +10,7 @@ from app.core import rate_limit
 from app.core.auth import access_token
 from app.core.config import settings
 from app.main import app
-from app.modules import Lead, Task, User, UserToken
+from app.modules import Task, User, UserToken
 from app.modules.tasks.enums import TaskType
 from app.modules.users.enums import TokenType
 from app.modules.users.service import issue_token
@@ -528,15 +528,16 @@ async def test_delete_authorizations(
 
 @pytest.mark.asyncio
 async def test_delete_user_with_tasks(
-    client: AsyncClient, db: Session, superadmin_header: dict, user_header: dict
+    client: AsyncClient, db: Session, superadmin_header: dict, admin_header: dict, user_header: dict
 ) -> None:
     user = await get_me(client, user_header)
-    db.add(Lead(id=1))
-    db.flush()
+    # contato de outro responsável: só a tarefa impede a exclusão
+    body = {"name": "Ana", "responsible_user_id": (await get_me(client, admin_header))["id"]}
+    contact = (await client.post("/contacts", headers=admin_header, json=body)).json()
     db.add(
         Task(
             company_id=user["company_id"],
-            lead_id=1,
+            contact_id=contact["id"],
             responsible_user_id=user["id"],
             type=TaskType.CALL,
             text="Ligar",

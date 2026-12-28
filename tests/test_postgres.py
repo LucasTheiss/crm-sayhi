@@ -9,12 +9,12 @@ from collections.abc import Iterator
 import pytest
 from docker.errors import DockerException
 from httpx import AsyncClient
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, create_engine, func, text, update
 from sqlalchemy.orm import Session
 from testcontainers.community.postgres import PostgresContainer
 
 from app.core.database import Base
-from app.modules import User
+from app.modules import Lead, User
 from app.modules.users.enums import TokenType
 from app.modules.users.service import issue_token
 
@@ -150,3 +150,73 @@ async def test_last_of_two_orders_at_the_same_time_wins(
         listed = (await client.get("/pipelines", headers=superadmin_header)).json()
         # a ordem inteira de um dos dois: sem trava, saía uma terceira que ninguém pediu
         assert [row["id"] for row in listed] in ([c, b, a], [b, a, c])
+
+
+# funil com duas etapas abertas e um lead na primeira
+async def create_lead(client: AsyncClient, headers: dict) -> tuple[dict, list[int]]:
+    async def create(path: str, **body) -> dict:
+        return (await client.post(path, headers=headers, json={"name": "Vendas", **body})).json()
+
+    me = (await client.get("/users/me", headers=headers)).json()["id"]
+    pipeline_id = (await create("/pipelines"))["id"]
+    await create("/pipeline_stages", pipeline_id=pipeline_id, color="#f59e0b")
+    path = f"/pipeline_stages?pipeline_id={pipeline_id}"
+    stages = [row["id"] for row in (await client.get(path, headers=headers)).json()]
+    return await create("/leads", stage_id=stages[0], responsible_user_id=me), stages
+
+
+@pytest.mark.asyncio
+async def test_lead_moved_while_another_request_closes_it(
+    client: AsyncClient, db: Session, admin_header: dict
+) -> None:
+    lead, (_, contacted, _, lost) = await create_lead(client, admin_header)
+    reason = await client.post("/loss_reasons", headers=admin_header, json={"name": "Preço"})
+    closing = {"stage_id": lost, "loss_reason_id": reason.json()["id"]}
+    path = f"/leads/{lead['id']}"
+
+    # o outro pedido gravou e só faz o commit com este já esperando: assim a corrida é certa
+    db.execute(update(Lead).values(**closing, closed_at=func.now()))
+    moving = asyncio.create_task(
+        client.patch(path, headers=admin_header, json={"stage_id": contacted})
+    )
+    waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
+    while not (moving.done() or db.scalar(waiting)):
+        await asyncio.sleep(0.01)
+    db.commit()
+
+    moved = (await moving).json()
+    assert moved == {**lead, "stage_id": contacted, "updated_at": moved["updated_at"]}
+    # sem trava, a etapa ficava aberta com a data e o motivo do outro pedido
+    assert (await client.get(path, headers=admin_header)).json() == moved
+
+    # closed_at é calculado na API, e o SQLite não prova que volta igual: ele perde o fuso
+    closed = (await client.patch(path, headers=admin_header, json=closing)).json()
+    assert closed["closed_at"] is not None
+    assert (await client.get(path, headers=admin_header)).json() == closed
+
+
+@pytest.mark.asyncio
+async def test_lead_moved_while_its_pipeline_is_deleted(
+    client: AsyncClient, admin_header: dict
+) -> None:
+    for _ in range(20):
+        lead, (_, contacted, *_) = await create_lead(client, admin_header)
+        moved, deleted = await asyncio.gather(
+            client.patch(
+                f"/leads/{lead['id']}", headers=admin_header, json={"stage_id": contacted}
+            ),
+            client.delete(f"/pipelines/{lead['pipeline_id']}", headers=admin_header),
+        )
+        # com FOR UPDATE no lead, os dois esperavam um pelo outro e um deles dava 500
+        assert (moved.status_code, deleted.status_code) == (200, 409)
+
+
+def test_lead_checks_the_pipeline_before_the_stage(migrated: Engine) -> None:
+    query = """
+        SELECT conname FROM pg_constraint
+        WHERE conrelid = 'leads'::regclass AND contype = 'f' ORDER BY oid
+    """
+    with migrated.connect() as connection:
+        fks = connection.scalars(text(query)).all()
+    # o motivo está na migration de leads; quem recriar uma das duas FKs recria a outra
+    assert fks.index("fk_leads_pipeline_id") < fks.index("fk_leads_stage_id")

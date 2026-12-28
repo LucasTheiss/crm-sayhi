@@ -107,7 +107,16 @@ async def test_invalid_body_is_422_and_is_not_echoed(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "table",
-    ["users", "companies", "loss_reasons", "tags", "contacts", "pipelines", "pipeline_stages"],
+    [
+        "users",
+        "companies",
+        "loss_reasons",
+        "tags",
+        "contacts",
+        "pipelines",
+        "pipeline_stages",
+        "leads",
+    ],
 )
 async def test_create_while_another_request_deletes(
     client: AsyncClient,
@@ -145,7 +154,7 @@ async def test_create_while_another_request_deletes(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("table", ["users", "companies"])
+@pytest.mark.parametrize("table", ["users", "companies", "leads"])
 @pytest.mark.parametrize(("deleted_first", "status"), [(True, 404), (False, 200)])
 async def test_update_while_another_request_deletes(
     client: AsyncClient,
@@ -155,14 +164,16 @@ async def test_update_while_another_request_deletes(
     deleted_first: bool,
     status: int,
 ) -> None:
-    company = await client.post("/companies", headers=superadmin_header, json={"name": "Nova"})
-    target = company.json()["id"]
-    if table == "users":
-        payload = {"name": "Ana", "email": "ana@example.com", "password": "secret123"}
-        user = await client.post(
-            "/users", headers=superadmin_header, json={**payload, "company_id": target}
-        )
-        target = user.json()["id"]
+    async def create(path: str, **body) -> int:
+        return (await client.post(path, headers=superadmin_header, json=body)).json()["id"]
+
+    target = await create("/companies", name="Nova")
+    if table != "companies":
+        body = {"name": "Ana", "company_id": target}
+        target = await create("/users", **body, email="ana@example.com", password="secret123")
+    if table == "leads":
+        pipeline_id = await create("/pipelines", **body)
+        target = await create("/leads", **body, pipeline_id=pipeline_id, responsible_user_id=target)
 
     commit = Session.commit
 

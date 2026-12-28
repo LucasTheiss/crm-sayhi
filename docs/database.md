@@ -35,7 +35,7 @@ erDiagram
     PIPELINE_STAGES ||--o{ LEADS : "posiciona"
     LOSS_REASONS |o--o{ LEADS : "motivo se perdido"
 
-    CONTACTS ||--o{ LEADS : "pessoa do negócio"
+    CONTACTS |o--o{ LEADS : "pessoa do negócio"
 
     USERS ||--o{ LEADS : "responsável"
     USERS ||--o{ CONTACTS : "responsável"
@@ -114,7 +114,7 @@ erDiagram
         int responsible_user_id FK
         int loss_reason_id FK "nullable"
         string name
-        numeric price
+        numeric price "nullable"
         jsonb custom_fields
         datetime closed_at "nullable"
         datetime created_at
@@ -174,10 +174,10 @@ erDiagram
 - **Isolamento de tenant:** toda tabela de negócio tem `company_id`; toda query filtra por ele. `pipeline_stages` e `taggings` não têm: a empresa é a do funil e a da tag.
 - **Usuário:** `company_id` nulo é só do superadmin. Quem sai é desativado (`is_active`): não faz mais nada no sistema nem pode ser escolhido como responsável.
 - **Repetição:** e-mail de usuário é único no sistema; nome de empresa também, sem diferenciar maiúscula. Nome de tag, nome de motivo de perda e e-mail de contato são únicos dentro da empresa. Contato sem e-mail não repete ninguém. Todo e-mail é gravado em minúscula.
-- **Exclusão:** excluir lead ou contato apaga as tarefas, o histórico e os vínculos de tag dele. Excluir funil apaga as etapas dele; funil ou etapa com lead não é excluído. Usuário responsável por algum registro não pode ser excluído, só desativado.
+- **Exclusão:** excluir lead ou contato apaga as tarefas, o histórico e os vínculos de tag dele. Excluir funil apaga as etapas dele; funil, etapa ou contato com lead não é excluído. Usuário responsável por algum registro não pode ser excluído, só desativado.
 - **Funil:** nasce com as etapas `Novo` (`open`), `Ganho` (`won`) e `Perdido` (`lost`). Tem sempre exatamente 1 `won`, 1 `lost` e ao menos 1 `open`; a primeira `open` na ordem é a de entrada. `leads.stage_id` deve pertencer a `leads.pipeline_id` (validado na aplicação).
 - **Funil fixado:** `is_pinned` põe o funil no topo da lista, para a empresa inteira. Pode haver vários; a ordem é fixados primeiro, depois `sort`.
-- **Perda:** lead em etapa `lost` exige `loss_reason_id`; entrar em `won`/`lost` preenche `closed_at`.
+- **Perda:** lead em etapa `lost` exige `loss_reason_id`; entrar em `won`/`lost` preenche `closed_at`, e trocar entre os dois grava data nova. Reabrir limpa `closed_at` e `loss_reason_id`.
 - **Lead × Contato:** N:1. Uma pessoa pode ter vários negócios; cada negócio tem uma pessoa.
 - **Campos personalizados:** definição em `custom_fields`; valor em `leads.custom_fields` / `contacts.custom_fields` (jsonb, chave = `code`), índice GIN.
 - **Exclusive arc** (`history`, `tasks`, `taggings`): FKs opcionais `lead_id` / `contact_id`, exatamente uma preenchida. Para ligar a um novo tipo de entidade, adiciona-se uma coluna FK e ajusta-se o CHECK.

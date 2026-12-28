@@ -31,8 +31,11 @@ def commit_or_409(db: Session, detail: str) -> None:
         raise HTTPException(status_code=404, detail="Registro não encontrado") from None
 
 
-def get_or_404[T: Base](db: Session, model: type[T], target: int) -> T:
-    obj = db.get(model, target)
+# lock=True lê de novo e trava a linha até o commit: para gravar algo calculado do que foi lido
+def get_or_404[T: Base](db: Session, model: type[T], target: int, lock: bool = False) -> T:
+    # NO KEY UPDATE: FOR UPDATE barraria também quem só confere a FK, e aí dá deadlock
+    strength = {"key_share": True} if lock else None
+    obj = db.get(model, target, populate_existing=lock, with_for_update=strength)
     if obj is None:
         raise HTTPException(status_code=404, detail="Registro não encontrado")
     return obj
@@ -43,9 +46,10 @@ def get_company_scoped[T: Base](
     current: User,
     model: type[T],
     target: int,
+    lock: bool = False,
 ) -> T:
     assert_company_scoped(model)
-    obj = get_or_404(db, model, target)
+    obj = get_or_404(db, model, target, lock)
     assert_company_access(current, getattr(obj, "company_id"))
     return obj
 
@@ -57,6 +61,7 @@ def list_company_scoped[T: Base](
     page: Page,
     company_id: int | None = None,
     *order_by: SQLColumnExpression[Any],  # o id vem sempre por último, para desempatar
+    **filters: Any,  # stage_id=1; None não filtra
 ) -> list[T]:
     assert_company_scoped(model)
     column = getattr(model, "company_id")  # Base não declara a coluna
@@ -67,6 +72,7 @@ def list_company_scoped[T: Base](
         query = query.where(column == current.company_id)
     elif company_id is not None:
         query = query.where(column == company_id)
+    query = query.filter_by(**{k: v for k, v in filters.items() if v is not None})
     query = query.order_by(*order_by, *inspect(model).primary_key)
     return list(db.scalars(query.limit(page.limit).offset(page.offset)))
 

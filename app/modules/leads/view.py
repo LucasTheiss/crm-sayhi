@@ -6,11 +6,11 @@ from pydantic import AfterValidator, BaseModel, Field, model_validator
 
 from app.core.types import Name
 
-# 1500 vira 1500.00, como o banco devolve: POST e PATCH respondem igual ao GET
+# 1500 vira 1500.00 e -0 vira 0.00, como o banco devolve: POST e PATCH respondem igual ao GET
 Price = Annotated[
     Decimal,
     Field(ge=0, max_digits=12, decimal_places=2),
-    AfterValidator(lambda price: price.quantize(Decimal("0.01"))),
+    AfterValidator(lambda price: abs(price).quantize(Decimal("0.01"))),
 ]
 
 

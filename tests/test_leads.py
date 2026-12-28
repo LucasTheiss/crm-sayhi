@@ -320,7 +320,13 @@ async def test_validation(client: AsyncClient, user_header: dict, body: dict) ->
 async def test_price_has_two_decimals_in_every_answer(
     client: AsyncClient, user_header: dict, body: dict
 ) -> None:
-    for price, saved in ((0, "0.00"), (1500, "1500.00"), ("9999999999.99", "9999999999.99")):
+    # -0.001 arredondado no JavaScript chega como "-0.00"
+    for price, saved in (
+        (0, "0.00"),
+        ("-0.00", "0.00"),
+        (1500, "1500.00"),
+        ("9999999999.99", "9999999999.99"),
+    ):
         lead = await create(client, user_header, "/leads", **body, price=price)
         assert lead["price"] == saved
         path = f"/leads/{lead['id']}"

@@ -8,13 +8,13 @@ from collections.abc import Iterator
 
 import pytest
 from docker.errors import DockerException
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 from sqlalchemy import Engine, create_engine, func, text, update
 from sqlalchemy.orm import Session
 from testcontainers.community.postgres import PostgresContainer
 
 from app.core.database import Base
-from app.modules import Lead, User
+from app.modules import Lead, Task, User
 from app.modules.users.enums import TokenType
 from app.modules.users.service import issue_token
 
@@ -165,6 +165,18 @@ async def create_lead(client: AsyncClient, headers: dict) -> tuple[dict, list[in
     return await create("/leads", stage_id=stages[0], responsible_user_id=me), stages
 
 
+# o outro pedido já gravou em `db` e só faz o commit com este esperando: assim a corrida é certa
+async def patch_before_commit(
+    client: AsyncClient, db: Session, path: str, headers: dict, changes: dict
+) -> Response:
+    patching = asyncio.create_task(client.patch(path, headers=headers, json=changes))
+    waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
+    while not (patching.done() or db.scalar(waiting)):
+        await asyncio.sleep(0.01)
+    db.commit()
+    return await patching
+
+
 @pytest.mark.asyncio
 async def test_lead_moved_while_another_request_closes_it(
     client: AsyncClient, db: Session, admin_header: dict
@@ -174,17 +186,9 @@ async def test_lead_moved_while_another_request_closes_it(
     closing = {"stage_id": lost, "loss_reason_id": reason.json()["id"]}
     path = f"/leads/{lead['id']}"
 
-    # o outro pedido gravou e só faz o commit com este já esperando: assim a corrida é certa
     db.execute(update(Lead).values(**closing, closed_at=func.now()))
-    moving = asyncio.create_task(
-        client.patch(path, headers=admin_header, json={"stage_id": contacted})
-    )
-    waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
-    while not (moving.done() or db.scalar(waiting)):
-        await asyncio.sleep(0.01)
-    db.commit()
-
-    moved = (await moving).json()
+    moving = await patch_before_commit(client, db, path, admin_header, {"stage_id": contacted})
+    moved = moving.json()
     assert moved == {**lead, "stage_id": contacted, "updated_at": moved["updated_at"]}
     # sem trava, a etapa ficava aberta com a data e o motivo do outro pedido
     assert (await client.get(path, headers=admin_header)).json() == moved
@@ -212,8 +216,8 @@ async def test_lead_moved_while_its_pipeline_is_deleted(
 
 
 @pytest.mark.asyncio
-async def test_task_moved_by_two_requests_at_the_same_time(
-    client: AsyncClient, admin_header: dict
+async def test_task_moved_while_another_request_moves_it(
+    client: AsyncClient, db: Session, admin_header: dict
 ) -> None:
     async def create(path: str, **body) -> dict:
         return (await client.post(path, headers=admin_header, json=body)).json()
@@ -225,19 +229,16 @@ async def test_task_moved_by_two_requests_at_the_same_time(
     body = {"type": "call", "text": "Ligar", "due_at": "2026-12-31T12:00:00-03:00"}
     task = await create("/tasks", **record, **body, lead_id=lead["id"])
     path = f"/tasks/{task['id']}"
-    # o fuso também: o SQLite não prova que a data volta igual à que o POST respondeu
+    # o SQLite não prova que a data volta igual à que o POST respondeu: ele perde o fuso
     assert (await client.get(path, headers=admin_header)).json() == task
 
-    moves = ({"lead_id": other["id"]}, {"contact_id": contact["id"]})
-    for _ in range(20):
-        await client.patch(path, headers=admin_header, json={"lead_id": lead["id"]})
-        answers = await asyncio.gather(
-            *(client.patch(path, headers=admin_header, json=move) for move in moves)
-        )
-        # sem trava, os dois alvos ficavam preenchidos, e o CHECK recusava um dos pedidos (409)
-        assert [r.status_code for r in answers] == [200, 200]
-        saved = (await client.get(path, headers=admin_header)).json()
-        assert saved in [{**task, "lead_id": None, **move} for move in moves]
+    db.execute(update(Task).values(lead_id=None, contact_id=contact["id"]))
+    change = {"lead_id": other["id"]}
+    moved = await patch_before_commit(client, db, path, admin_header, change)
+    # sem trava, os dois alvos ficavam preenchidos, e o CHECK recusava o pedido (409)
+    assert moved.status_code == 200
+    assert moved.json() == {**task, **change}
+    assert (await client.get(path, headers=admin_header)).json() == moved.json()
 
 
 def test_lead_checks_the_pipeline_before_the_stage(migrated: Engine) -> None:

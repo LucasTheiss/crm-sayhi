@@ -4,10 +4,6 @@
 
 - A FK de `users.company_id` foi criada sem nome em `f496830961fe`, e o downgrade dessa migration quebra. Só se resolve editando ela (`drop_constraint("users_company_id_fkey", ...)`), e a regra proíbe editar migration que está na `main`: falta o dono do projeto liberar a exceção.
 
-## taggings
-
-- Quando `taggings` existir: testar que excluir uma tag em uso dá 409.
-
 ## antes do primeiro deploy
 
 - Enviar um e-mail de verdade: o SMTP só foi testado com servidor simulado (`tests/test_email.py`).
@@ -16,6 +12,7 @@
 ## frontend
 
 - Criar as telas dos links de e-mail: `/reset-password` e `/confirm-email` (esta exige login). O token vem depois do `#` (`location.hash`), para não ir ao servidor nem ao log dele. Até lá o link abre uma página sem formulário.
+- Ao fazer a tela do funil, decidir como os cards recebem os nomes e as tags: `GET /leads` devolve só os ids de contato, responsável e etapa, e as tags pedem uma chamada por lead.
 
 ## agentes
 

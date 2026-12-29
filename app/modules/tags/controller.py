@@ -19,7 +19,7 @@ from app.modules.users.model import User
 controller = APIRouter()
 
 duplicate_detail = "Já existe uma tag com esse nome"
-in_use_detail = "Tag em uso, remova os vínculos antes de excluir"
+integrity_detail = "Não foi possível excluir a tag, recarregue a página e tente de novo"
 
 
 @controller.post("", response_model=TagView, status_code=201)
@@ -75,4 +75,4 @@ def delete_tag(
     current: Annotated[User, Depends(require_admin)],
 ) -> None:
     db.delete(get_company_scoped(db, current, Tag, tag_id))
-    commit_or_409(db, in_use_detail)
+    commit_or_409(db, integrity_detail)

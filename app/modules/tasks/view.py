@@ -10,7 +10,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.core.types import Name
+from app.core.types import LeadOrContact, Name
 from app.modules.tasks.enums import TaskType
 
 
@@ -32,20 +32,12 @@ def _to_utc(value: datetime) -> datetime:
 DueAt = Annotated[AwareDatetime, BeforeValidator(_refuse_number), AfterValidator(_to_utc)]
 
 
-class TaskCreate(BaseModel):
+class TaskCreate(LeadOrContact):
     company_id: int | None = None  # só o superadmin informa
-    lead_id: int | None = None
-    contact_id: int | None = None
     responsible_user_id: int
     type: TaskType
     text: Name = Field(max_length=255)
     due_at: DueAt
-
-    @model_validator(mode="after")
-    def lead_or_contact(self) -> Self:
-        if (self.lead_id is None) == (self.contact_id is None):
-            raise ValueError("Informe lead_id ou contact_id, só um dos dois")
-        return self
 
 
 class TaskUpdate(BaseModel):

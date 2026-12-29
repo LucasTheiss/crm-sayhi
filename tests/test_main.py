@@ -140,6 +140,7 @@ async def test_other_database_failure_is_still_500(
         "pipeline_stages",
         "leads",
         "tasks",
+        "taggings",
     ],
 )
 async def test_create_while_another_request_deletes(
@@ -159,6 +160,11 @@ async def test_create_while_another_request_deletes(
     contact = await client.post(
         "/contacts", headers=user_header, json={"name": "Ana", "responsible_user_id": me["id"]}
     )
+    tag = await client.post(
+        "/tags",
+        headers=superadmin_header,
+        json={"company_id": test_company["id"], "name": "Quente", "color": "#ff0000"},
+    )
     # um body só para todos: cada rota ignora o campo que não é dela
     body = {
         "company_id": test_company["id"],
@@ -169,16 +175,16 @@ async def test_create_while_another_request_deletes(
         "responsible_user_id": me["id"],
         "pipeline_id": pipeline.json()["id"],
         "contact_id": contact.json()["id"],
+        "tag_id": tag.json()["id"],
         "type": "call",
         "text": "Nova",
         "due_at": "2026-12-31T15:00:00Z",
     }
-    column = "text" if table == "tasks" else "name"
     commit = Session.commit
 
     def commit_with_rival(db: Session) -> None:
         commit(db)
-        db.execute(text(f"DELETE FROM {table} WHERE {column} = 'Nova'"))
+        db.execute(text(f"DELETE FROM {table} WHERE id = (SELECT max(id) FROM {table})"))
 
     monkeypatch.setattr(Session, "commit", commit_with_rival)
     created = await client.post(f"/{table}", headers=superadmin_header, json=body)

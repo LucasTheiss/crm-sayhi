@@ -12,6 +12,7 @@ from app.modules.leads.controller import controller as leads_controller
 from app.modules.loss_reasons.controller import controller as loss_reasons_controller
 from app.modules.pipeline_stages.controller import controller as pipeline_stages_controller
 from app.modules.pipelines.controller import controller as pipelines_controller
+from app.modules.taggings.controller import controller as taggings_controller
 from app.modules.tags.controller import controller as tags_controller
 from app.modules.tasks.controller import controller as tasks_controller
 from app.modules.users.controller import controller as users_controller
@@ -26,6 +27,7 @@ app.include_router(leads_controller, prefix="/leads", tags=["leads"])
 app.include_router(loss_reasons_controller, prefix="/loss_reasons", tags=["loss_reasons"])
 app.include_router(pipeline_stages_controller, prefix="/pipeline_stages", tags=["pipeline_stages"])
 app.include_router(pipelines_controller, prefix="/pipelines", tags=["pipelines"])
+app.include_router(taggings_controller, prefix="/taggings", tags=["taggings"])
 app.include_router(tags_controller, prefix="/tags", tags=["tags"])
 app.include_router(tasks_controller, prefix="/tasks", tags=["tasks"])
 

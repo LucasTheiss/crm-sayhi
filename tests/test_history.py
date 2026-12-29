@@ -576,6 +576,9 @@ async def test_author_and_company_with_history_are_not_deleted(
     for path, status in ((f"/tags/{tag['id']}", 204), (f"/companies/{other_company['id']}", 409)):
         deleted = await client.delete(path, headers=superadmin_header)
         assert deleted.status_code == status, path
+    assert deleted.json() == {
+        "detail": "Empresa com usuário, registro ou histórico não pode ser excluída"
+    }
 
 
 # a API recusa antes; o CHECK protege de quem grava por fora dela

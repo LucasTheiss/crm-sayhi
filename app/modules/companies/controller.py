@@ -13,7 +13,8 @@ from app.modules.users.model import User
 
 controller = APIRouter()
 
-integrity_detail = "Erro de integridade, valide dependências"
+duplicate_detail = "Já existe uma empresa com esse nome"
+in_use_detail = "Empresa com usuário, registro ou histórico não pode ser excluída"
 
 
 @controller.post("", response_model=CompanyView, status_code=201)
@@ -24,7 +25,7 @@ def create_company(
 ) -> Company:
     company = Company(name=body.name)
     db.add(company)
-    commit_or_409(db, integrity_detail)
+    commit_or_409(db, duplicate_detail)
     return company
 
 
@@ -64,7 +65,7 @@ def update_company(
     company = get_or_404(db, Company, company_id)
     if body.name is not None:
         company.name = body.name
-    commit_or_409(db, integrity_detail)
+    commit_or_409(db, duplicate_detail)
     return company
 
 
@@ -75,4 +76,4 @@ def delete_company(
     _: Annotated[User, Depends(require_superadmin)],
 ) -> None:
     db.delete(get_or_404(db, Company, company_id))
-    commit_or_409(db, integrity_detail)
+    commit_or_409(db, in_use_detail)

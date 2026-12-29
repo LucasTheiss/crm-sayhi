@@ -50,12 +50,12 @@ async def test_duplicate_name(
 ) -> None:
     for name in (test_company["name"], test_company["name"].upper()):
         created = await client.post("/companies", headers=superadmin_header, json={"name": name})
-        assert created.status_code == 409, name
-
         updated = await client.patch(
             f"/companies/{other_company['id']}", headers=superadmin_header, json={"name": name}
         )
-        assert updated.status_code == 409, name
+        for refused in (created, updated):
+            assert refused.status_code == 409, name
+            assert refused.json() == {"detail": "Já existe uma empresa com esse nome"}
 
     listed = await client.get("/companies", headers=superadmin_header)
     assert {c["name"] for c in listed.json()} == {test_company["name"], other_company["name"]}
@@ -135,6 +135,9 @@ async def test_delete_company(
     # user_header cria um usuário em test_company, que então não pode ser excluída
     in_use = await client.delete(f"/companies/{test_company['id']}", headers=superadmin_header)
     assert in_use.status_code == 409
+    assert in_use.json() == {
+        "detail": "Empresa com usuário, registro ou histórico não pode ser excluída"
+    }
     assert (await client.get("/users/me", headers=user_header)).status_code == 200
 
     path = f"/companies/{other_company['id']}"

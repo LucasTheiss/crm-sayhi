@@ -205,6 +205,9 @@ async def test_validation(client: AsyncClient, user_header: dict, body: dict) ->
         {"text": "x" * 256},
         {"type": "email"},
         {"due_at": "2026-12-31T15:00:00"},
+        # lido como segundos desde 1970, viraria 23/08/1970
+        {"due_at": "20261231"},
+        {"due_at": 20261231},
         # em UTC é o ano 10000: o Postgres grava, mas depois nenhuma lista consegue ler
         {"due_at": "9999-12-31T23:59:59-03:00"},
     ):

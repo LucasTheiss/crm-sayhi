@@ -1,10 +1,24 @@
 from datetime import UTC, datetime
 from typing import Annotated, Self
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    BeforeValidator,
+    Field,
+    model_validator,
+)
 
 from app.core.types import Name
 from app.modules.tasks.enums import TaskType
+
+
+def _refuse_number(value: object) -> object:
+    # o Pydantic lê número como segundos desde 1970: "20261231" viraria 23/08/1970
+    if ":" not in str(value):
+        raise ValueError("Informe data, hora e fuso, como em 2026-12-31T15:00:00-03:00")
+    return value
 
 
 def _to_utc(value: datetime) -> datetime:
@@ -15,7 +29,7 @@ def _to_utc(value: datetime) -> datetime:
 
 
 # em UTC, como o banco devolve: POST e PATCH respondem igual ao GET
-DueAt = Annotated[AwareDatetime, AfterValidator(_to_utc)]
+DueAt = Annotated[AwareDatetime, BeforeValidator(_refuse_number), AfterValidator(_to_utc)]
 
 
 class TaskCreate(BaseModel):

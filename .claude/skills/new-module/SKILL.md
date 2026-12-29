@@ -11,7 +11,7 @@ Entrega: tabela, migration, CRUD isolado por empresa e testes, iguais ao exemplo
 
 1. **Setup.** Não existe `resolve_company_id` em `app/core/shared_db.py`? Faça `setup.md` (nesta pasta) antes.
 2. **Defina.** Em `docs/database.md`, leia a entidade no diagrama e a seção Regras. Em `docs/decisions.md`, veja quem pode gravar. Campo ou regra que não está lá: pergunte, não invente. Módulo na tabela "Módulos parados" espera a decisão.
-3. **Model** em `model.py` e export em `app/modules/__init__.py`. `leads` já tem tabela só com `id`, em que nenhuma rota gravou: complete, com as obrigatórias direto em `NOT NULL`.
+3. **Model** em `model.py` e export em `app/modules/__init__.py`.
 4. **Migration** pelos passos de `.claude/rules/migrations.md`.
 5. **Schemas** em `view.py`.
 6. **Rotas** em `controller.py` e registro em `app/main.py`.
@@ -44,9 +44,7 @@ class Tag(Base):
 ```python
 from pydantic import BaseModel, Field
 
-from app.core.types import Name
-
-HEX_COLOR = r"^#[0-9a-fA-F]{6}$"
+from app.core.types import HEX_COLOR, Name
 
 
 class TagCreate(BaseModel):
@@ -241,7 +239,7 @@ async def test_requires_login(client: AsyncClient) -> None:
 
 ## Quando o módulo foge do exemplo
 
-- **Só admin grava:** `require_admin` em POST, PATCH e DELETE; teste o 403 com `user_header`.
+- **Só admin grava:** `require_admin` em POST, PUT, PATCH e DELETE; teste o 403 com `user_header`.
 - **FK no body:** `assert_same_company(db, Contact, body.contact_id, company_id)` antes de gravar. No PATCH, só se veio com valor (`null` mantém o que está), com o `company_id` do registro. Teste com id de outra empresa.
 - **Coluna nullable no PATCH:** `null` limpa, então troque o laço:
 

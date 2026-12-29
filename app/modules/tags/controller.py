@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.core.auth import get_current_user
+from app.core.auth import get_current_user, require_admin
 from app.core.database import get_db
 from app.core.shared_db import (
     Page,
@@ -26,7 +26,7 @@ in_use_detail = "Tag em uso, remova os vínculos antes de excluir"
 def create_tag(
     body: TagCreate,
     db: Annotated[Session, Depends(get_db)],
-    current: Annotated[User, Depends(get_current_user)],
+    current: Annotated[User, Depends(require_admin)],
 ) -> Tag:
     company_id = resolve_company_id(db, current, body.company_id)
     tag = Tag(company_id=company_id, **body.model_dump(exclude={"company_id"}))
@@ -59,7 +59,7 @@ def update_tag(
     tag_id: int,
     body: TagUpdate,
     db: Annotated[Session, Depends(get_db)],
-    current: Annotated[User, Depends(get_current_user)],
+    current: Annotated[User, Depends(require_admin)],
 ) -> Tag:
     tag = get_company_scoped(db, current, Tag, tag_id)
     for field, value in body.model_dump(exclude_unset=True, exclude_none=True).items():
@@ -72,7 +72,7 @@ def update_tag(
 def delete_tag(
     tag_id: int,
     db: Annotated[Session, Depends(get_db)],
-    current: Annotated[User, Depends(get_current_user)],
+    current: Annotated[User, Depends(require_admin)],
 ) -> None:
     db.delete(get_company_scoped(db, current, Tag, tag_id))
     commit_or_409(db, in_use_detail)

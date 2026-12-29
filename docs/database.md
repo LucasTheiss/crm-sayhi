@@ -93,7 +93,7 @@ erDiagram
     LOSS_REASONS {
         int id PK
         int company_id FK
-        string name "único na empresa"
+        string name "único na empresa, sem diferenciar maiúscula"
     }
     CONTACTS {
         int id PK
@@ -134,7 +134,7 @@ erDiagram
     TAGS {
         int id PK
         int company_id FK
-        string name "único na empresa"
+        string name "único na empresa, sem diferenciar maiúscula"
         string color
     }
     TAGGINGS {
@@ -173,7 +173,7 @@ erDiagram
 
 - **Isolamento de tenant:** toda tabela de negócio tem `company_id`; toda query filtra por ele. `pipeline_stages` e `taggings` não têm: a empresa é a do funil e a da tag.
 - **Usuário:** `company_id` nulo é só do superadmin. Quem sai é desativado (`is_active`): não faz mais nada no sistema nem pode ser escolhido como responsável.
-- **Repetição:** e-mail de usuário é único no sistema; nome de empresa também, sem diferenciar maiúscula. Nome de tag, nome de motivo de perda e e-mail de contato são únicos dentro da empresa. Contato sem e-mail não repete ninguém. Todo e-mail é gravado em minúscula.
+- **Repetição:** e-mail de usuário e nome de empresa são únicos no sistema; nome de tag, nome de motivo de perda e e-mail de contato, dentro da empresa. Nome de empresa, de tag e de motivo não diferencia maiúscula. Contato sem e-mail não repete ninguém. Todo e-mail é gravado em minúscula.
 - **Exclusão:** excluir lead ou contato apaga as tarefas, o histórico e os vínculos de tag dele. Excluir funil apaga as etapas dele; funil, etapa ou contato com lead não é excluído. Usuário responsável por algum registro não pode ser excluído, só desativado.
 - **Funil:** nasce com as etapas `Novo` (`open`), `Ganho` (`won`) e `Perdido` (`lost`). Tem sempre exatamente 1 `won`, 1 `lost` e ao menos 1 `open`; a primeira `open` na ordem é a de entrada. `leads.stage_id` deve pertencer a `leads.pipeline_id` (validado na aplicação).
 - **Funil fixado:** `is_pinned` põe o funil no topo da lista, para a empresa inteira. Pode haver vários; a ordem é fixados primeiro, depois `sort`.

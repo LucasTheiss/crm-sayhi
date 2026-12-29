@@ -72,11 +72,14 @@ async def test_value_refused_by_postgres_is_422(
 
 
 @pytest.mark.asyncio
-async def test_company_name_ignores_case_with_accent(
-    client: AsyncClient, superadmin_header: dict
+@pytest.mark.parametrize("path", ["/companies", "/tags", "/loss_reasons"])
+async def test_name_ignores_case_with_accent(
+    client: AsyncClient, superadmin_header: dict, test_company: dict, path: str
 ) -> None:
+    # um body só para todos: cada rota ignora o campo que não é dela
+    body = {"company_id": test_company["id"], "color": "#ff0000"}
     for name, status in (("Ação", 201), ("AÇÃO", 409)):
-        created = await client.post("/companies", headers=superadmin_header, json={"name": name})
+        created = await client.post(path, headers=superadmin_header, json={**body, "name": name})
         assert created.status_code == status, name
 
 

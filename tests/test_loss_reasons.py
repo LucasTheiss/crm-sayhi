@@ -57,13 +57,21 @@ async def test_validation(client: AsyncClient, admin_header: dict) -> None:
 async def test_name_is_unique_within_company(
     client: AsyncClient, superadmin_header: dict, admin_header: dict, other_company: dict
 ) -> None:
-    await create_reason(client, admin_header)
-    duplicate = await client.post("/loss_reasons", headers=admin_header, json=REASON)
-    assert duplicate.status_code == 409
-    path = f"/loss_reasons/{(await create_reason(client, admin_header, name='Prazo'))['id']}"
-    renamed = await client.patch(path, headers=admin_header, json=REASON)
-    assert renamed.status_code == 409
-    await create_reason(client, superadmin_header, company_id=other_company["id"])
+    # sem acento, que é provado em test_postgres.py: o lower do SQLite só conhece ASCII
+    reason = await create_reason(client, admin_header, name="Prazo")
+    other = await create_reason(client, admin_header)
+    for body in ({"name": "Prazo"}, {"name": "PRAZO"}):
+        created = await client.post("/loss_reasons", headers=admin_header, json=body)
+        assert created.status_code == 409, body
+        path = f"/loss_reasons/{other['id']}"
+        renamed = await client.patch(path, headers=admin_header, json=body)
+        assert renamed.status_code == 409, body
+
+    # mudar só a maiúscula do próprio nome não é duplicado
+    path = f"/loss_reasons/{reason['id']}"
+    renamed = await client.patch(path, headers=admin_header, json={"name": "PRAZO"})
+    assert renamed.json() == {**reason, "name": "PRAZO"}
+    await create_reason(client, superadmin_header, name="Prazo", company_id=other_company["id"])
 
 
 @pytest.mark.asyncio

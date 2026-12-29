@@ -20,6 +20,13 @@ class Page:
     offset: Annotated[int, Query(ge=0)] = 0
 
 
+# property porque só leitura aceita int e int | None: em User, company_id pode ser nulo
+@runtime_checkable
+class CompanyScoped(Protocol):
+    @property
+    def company_id(self) -> int | None: ...
+
+
 # função padrão para erros de integrity
 def commit_or_409(db: Session, detail: str) -> None:
     try:
@@ -114,14 +121,14 @@ def resolve_company_id(db: Session, current: User, company_id: int | None) -> in
     return company_id
 
 
-def assert_same_company(db: Session, model: type[Base], target: int, company_id: int) -> None:
-    if getattr(get_or_404(db, model, target), "company_id", None) != company_id:
+def assert_same_company(obj: CompanyScoped, company_id: int) -> None:
+    if obj.company_id != company_id:
         raise HTTPException(status_code=404, detail="Registro não encontrado")
 
 
-def assert_responsible(db: Session, user_id: int, company_id: int) -> None:
-    assert_same_company(db, User, user_id, company_id)
-    if not get_or_404(db, User, user_id).is_active:
+def assert_responsible(user: User, company_id: int) -> None:
+    assert_same_company(user, company_id)
+    if not user.is_active:
         raise HTTPException(
             status_code=400, detail="O responsável está desativado, escolha outro usuário"
         )
@@ -132,8 +139,3 @@ def assert_company_scoped(model: type[Base]) -> None:
         raise TypeError(
             f"{model.__name__} incompatível com validação de escopo por empresa, não tem company_id"
         )
-
-
-@runtime_checkable
-class CompanyScoped(Protocol):
-    company_id: int

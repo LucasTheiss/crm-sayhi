@@ -25,8 +25,8 @@ Use os helpers de `app/core/shared_db.py`; não escreva `select` com filtro de e
 | Listar | `list_company_scoped(db, current, Model, page, company_id)`, com `page: Annotated[Page, Depends()]` na rota. Ordem e filtros são opcionais e vão no fim: `..., Model.id.desc(), stage_id=stage_id`; filtro `None` não filtra |
 | Buscar, editar, excluir | `get_company_scoped(db, current, Model, id)`; com `lock=True` ao gravar algo calculado do que foi lido |
 | Empresa do registro novo | `resolve_company_id(db, current, body.company_id)` |
-| Id de FK vindo no body | `assert_same_company(db, Model, id, company_id)` |
-| `responsible_user_id` do body | `assert_responsible(db, id, company_id)`: da empresa e ativo |
+| Id de FK vindo no body | `assert_same_company(get_or_404(db, Model, id), company_id)` |
+| `responsible_user_id` do body | `assert_responsible(get_or_404(db, User, id), company_id)`: da empresa e ativo |
 | Lead ou contato do pedido | `get_lead_or_contact(db, current, target)`, com `target: LeadOrContact` |
 | Posição do registro novo, em tabela com `sort` | `next_sort(db, Model, company_id=company_id)` |
 | Gravar a ordem nova | `reorder(db, Model, ids, company_id=company_id)`: 400 se faltar, sobrar ou repetir id |

@@ -13,7 +13,7 @@ from app.modules.pipelines.model import Pipeline
 
 def get_stage(db: Session, stage_id: int, company_id: int) -> PipelineStage:
     stage = get_or_404(db, PipelineStage, stage_id)
-    assert_same_company(db, Pipeline, stage.pipeline_id, company_id)
+    assert_same_company(get_or_404(db, Pipeline, stage.pipeline_id), company_id)
     return stage
 
 
@@ -25,7 +25,7 @@ def get_entry_stage(db: Session, pipeline_id: int, company_id: int) -> PipelineS
         .limit(1)
     )
     # só depois da etapa: funil excluído entre as duas leituras dá 404, e não "sem etapa aberta"
-    assert_same_company(db, Pipeline, pipeline_id, company_id)
+    assert_same_company(get_or_404(db, Pipeline, pipeline_id), company_id)
     if stage is None:
         raise HTTPException(
             status_code=400,

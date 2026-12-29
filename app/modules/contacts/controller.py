@@ -10,6 +10,7 @@ from app.core.shared_db import (
     assert_responsible,
     commit_or_409,
     get_company_scoped,
+    get_or_404,
     list_company_scoped,
     resolve_company_id,
 )
@@ -30,7 +31,7 @@ def create_contact(
     current: Annotated[User, Depends(get_current_user)],
 ) -> Contact:
     company_id = resolve_company_id(db, current, body.company_id)
-    assert_responsible(db, body.responsible_user_id, company_id)
+    assert_responsible(get_or_404(db, User, body.responsible_user_id), company_id)
     contact = Contact(company_id=company_id, **body.model_dump(exclude={"company_id"}))
     db.add(contact)
     commit_or_409(db, duplicate_detail)
@@ -65,7 +66,7 @@ def update_contact(
 ) -> Contact:
     contact = get_company_scoped(db, current, Contact, contact_id, lock=True)
     if body.responsible_user_id is not None:
-        assert_responsible(db, body.responsible_user_id, contact.company_id)
+        assert_responsible(get_or_404(db, User, body.responsible_user_id), contact.company_id)
     nullable = {"phone", "email"}
     for field, value in body.model_dump(exclude_unset=True).items():
         if value is not None or field in nullable:

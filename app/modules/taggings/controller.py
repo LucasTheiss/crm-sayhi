@@ -33,7 +33,7 @@ def create_tagging(
     current: Annotated[User, Depends(get_current_user)],
 ) -> Tagging:
     target = get_lead_or_contact(db, current, body)
-    assert_same_company(db, Tag, body.tag_id, target.company_id)
+    assert_same_company(get_or_404(db, Tag, body.tag_id), target.company_id)
     # quem impede repetir é o unique; a consulta separa essa mensagem da de tag ou alvo excluído
     if db.scalar(select(Tagging.id).filter_by(**body.model_dump())) is not None:
         raise HTTPException(status_code=409, detail=duplicate_detail)

@@ -33,7 +33,7 @@ Leia os quatro arquivos antes de escrever e copie a forma deles.
 
 - **Qualquer usuário grava:** `get_current_user` também nas rotas de escrita, sem o teste de 403. Veja `tasks`.
 - **Lead ou contato, exatamente um:** o `Create` herda de `LeadOrContact`, e a rota busca o alvo com `get_lead_or_contact`. Veja `taggings`.
-- **FK no body:** `assert_same_company(db, Contact, body.contact_id, company_id)` antes de gravar. No PATCH, só se veio com valor (`null` mantém o que está), com o `company_id` do registro. Teste com id de outra empresa.
+- **FK no body:** `assert_same_company(get_or_404(db, Contact, body.contact_id), company_id)` antes de gravar. No PATCH, só se veio com valor (`null` mantém o que está), com o `company_id` do registro. Teste com id de outra empresa.
 - **Coluna nullable no PATCH:** `null` limpa, então troque o laço:
 
   ```python

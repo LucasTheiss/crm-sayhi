@@ -11,6 +11,7 @@ from app.core.shared_db import (
     assert_same_company,
     commit_or_409,
     get_company_scoped,
+    get_or_404,
     list_company_scoped,
     resolve_company_id,
 )
@@ -27,11 +28,11 @@ integrity_detail = "Não foi possível salvar a tarefa, recarregue a página e t
 
 def _assert_references(db: Session, body: TaskCreate | TaskUpdate, company_id: int) -> None:
     if body.lead_id is not None:
-        assert_same_company(db, Lead, body.lead_id, company_id)
+        assert_same_company(get_or_404(db, Lead, body.lead_id), company_id)
     if body.contact_id is not None:
-        assert_same_company(db, Contact, body.contact_id, company_id)
+        assert_same_company(get_or_404(db, Contact, body.contact_id), company_id)
     if body.responsible_user_id is not None:
-        assert_responsible(db, body.responsible_user_id, company_id)
+        assert_responsible(get_or_404(db, User, body.responsible_user_id), company_id)
 
 
 @controller.post("", response_model=TaskView, status_code=201)

@@ -2,7 +2,8 @@ from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import DataError
+from psycopg.errors import DeadlockDetected
+from sqlalchemy.exc import DataError, OperationalError
 
 from app.core.rate_limit import limit_by_ip
 from app.modules.companies.controller import controller as companies_controller
@@ -41,6 +42,17 @@ def invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
 def invalid_value(_: Request, exc: DataError) -> JSONResponse:
     return JSONResponse(
         status_code=422, content={"detail": "Valor inválido, revise os dados enviados"}
+    )
+
+
+# Num deadlock o Postgres desfaz um dos pedidos por inteiro, então repetir resolve.
+@app.exception_handler(OperationalError)
+def deadlock(_: Request, exc: OperationalError) -> JSONResponse:
+    if not isinstance(exc.orig, DeadlockDetected):
+        raise exc
+    return JSONResponse(
+        status_code=409,
+        content={"detail": "Outro pedido mexeu nos mesmos dados ao mesmo tempo, tente de novo"},
     )
 
 

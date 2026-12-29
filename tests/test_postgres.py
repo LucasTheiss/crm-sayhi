@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from testcontainers.community.postgres import PostgresContainer
 
 from app.core.database import Base
-from app.modules import Lead, Task, User
+from app.modules import Contact, Lead, Task, User
 from app.modules.users.enums import TokenType
 from app.modules.users.service import issue_token
 
@@ -239,6 +239,28 @@ async def test_task_moved_while_another_request_moves_it(
     assert moved.status_code == 200
     assert moved.json() == {**task, **change}
     assert (await client.get(path, headers=admin_header)).json() == moved.json()
+
+
+@pytest.mark.asyncio
+async def test_deadlock_asks_to_try_again(
+    client: AsyncClient, db: Session, admin_header: dict
+) -> None:
+    lead, _ = await create_lead(client, admin_header)
+    record = {"name": "Ana", "responsible_user_id": lead["responsible_user_id"]}
+    contact = await client.post("/contacts", headers=admin_header, json=record)
+    path, change = f"/leads/{lead['id']}", {"contact_id": contact.json()["id"]}
+
+    # o pedido trava o lead e espera o contato, que é de `db`; no commit, `db` espera o lead
+    db.execute(text("SET LOCAL deadlock_timeout = '10s'"))  # quem desiste é sempre o pedido
+    db.get_one(Contact, change["contact_id"], with_for_update=True)
+    db.get_one(Lead, lead["id"]).name = "Loja"
+    refused = await patch_before_commit(client, db, path, admin_header, change)
+    assert refused.status_code == 409
+    assert refused.json() == {
+        "detail": "Outro pedido mexeu nos mesmos dados ao mesmo tempo, tente de novo"
+    }
+    repeated = (await client.patch(path, headers=admin_header, json=change)).json()
+    assert (repeated["name"], repeated["contact_id"]) == ("Loja", change["contact_id"])
 
 
 def test_lead_checks_the_pipeline_before_the_stage(migrated: Engine) -> None:

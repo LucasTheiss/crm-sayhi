@@ -91,8 +91,6 @@ def update_task(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
 ) -> Task:
-    # shortcut: duas exclusões e um PATCH no mesmo instante podem dar 500 por deadlock,
-    # responder 409 em app/main.py se ocorrer
     task = get_company_scoped(db, current, Task, task_id, lock=True)
     _assert_references(db, body, task.company_id)
     # TaskUpdate só deixa vir um com valor: o outro entra nulo e limpa o alvo antigo

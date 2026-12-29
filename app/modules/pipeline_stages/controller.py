@@ -82,7 +82,6 @@ def reorder_pipeline_stages(
     current: Annotated[User, Depends(require_admin)],
 ) -> None:
     get_company_scoped(db, current, Pipeline, body.pipeline_id)
-    # shortcut: 3+ pedidos juntos, um excluindo o funil, podem dar 500, travar o funil se ocorrer
     reorder(db, PipelineStage, body.stage_ids, pipeline_id=body.pipeline_id, type=StageType.OPEN)
     commit_or_409(db, integrity_detail)
 

@@ -55,6 +55,7 @@ def get_current_user(
         or not (payload.get("active") and user.is_active)
     ):
         raise HTTPException(status_code=401, detail="Token inválido")
+    db.info["author_id"] = user.id  # o autor dos eventos que esta sessão gravar no histórico
     return user
 
 

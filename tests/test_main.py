@@ -141,6 +141,7 @@ async def test_other_database_failure_is_still_500(
         "leads",
         "tasks",
         "taggings",
+        "history",
     ],
 )
 async def test_create_while_another_request_deletes(
@@ -192,7 +193,7 @@ async def test_create_while_another_request_deletes(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("table", ["users", "companies", "leads", "tasks"])
+@pytest.mark.parametrize("table", ["users", "companies", "leads", "tasks", "history"])
 @pytest.mark.parametrize(("deleted_first", "status"), [(True, 404), (False, 200)])
 async def test_update_while_another_request_deletes(
     client: AsyncClient,
@@ -209,13 +210,15 @@ async def test_update_while_another_request_deletes(
     if table != "companies":
         body = {"name": "Ana", "company_id": target}
         target = await create("/users", **body, email="ana@example.com", password="secret123")
-    if table in ("leads", "tasks"):
+    if table in ("leads", "tasks", "history"):
         body["responsible_user_id"] = target
         pipeline_id = await create("/pipelines", **body)
         target = await create("/leads", **body, pipeline_id=pipeline_id)
     if table == "tasks":
         task = {"type": "call", "text": "Ligar", "due_at": "2026-12-31T15:00:00Z"}
         target = await create("/tasks", **body, **task, lead_id=target)
+    if table == "history":
+        target = await create("/history", text="Oi", lead_id=target)
 
     commit = Session.commit
 

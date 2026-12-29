@@ -325,11 +325,13 @@ async def test_related_record_deleted_by_another_request(
     path = f"/tasks/{(await create(client, user_header, '/tasks', **body))['id']}"
     responsible = body["responsible_user_id"]
     other = await create_targets(client, admin_header, responsible_user_id=responsible)
-    admin_id = await my_id(client, admin_header)
+    # não fez nada: quem é autor de evento no histórico não é excluído
+    idle = {"name": "Bia", "email": "bia@example.com", "password": "secret123"}
+    idle_id = (await create(client, admin_header, "/users", **idle))["id"]
     target, changes = {
         "leads": (other.lead_id, {"lead_id": other.lead_id}),
         "contacts": (other.contact_id, {"lead_id": None, "contact_id": other.contact_id}),
-        "users": (admin_id, {"responsible_user_id": admin_id}),
+        "users": (idle_id, {"responsible_user_id": idle_id}),
     }[table]
     commit = Session.commit
 

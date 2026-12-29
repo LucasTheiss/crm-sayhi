@@ -12,6 +12,7 @@ INITIAL_STAGES = (
 
 
 def add_with_initial_stages(db: Session, pipeline: Pipeline) -> None:
+    db.add(pipeline)  # antes das etapas, para o evento dele no histórico também vir antes
     db.add_all(
         PipelineStage(pipeline=pipeline, name=name, color=color, type=type, sort=1)
         for name, color, type in INITIAL_STAGES

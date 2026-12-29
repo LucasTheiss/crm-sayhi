@@ -31,8 +31,8 @@ integrity_detail = "Não foi possível salvar a etapa, recarregue a página e te
 in_use_detail = "Etapa em uso, mova os negócios para outra etapa antes de excluir"
 
 
-def _get_stage(db: Session, current: User, stage_id: int) -> PipelineStage:
-    stage = get_or_404(db, PipelineStage, stage_id)
+def _get_stage(db: Session, current: User, stage_id: int, lock: bool = False) -> PipelineStage:
+    stage = get_or_404(db, PipelineStage, stage_id, lock)
     get_company_scoped(db, current, Pipeline, stage.pipeline_id)
     return stage
 
@@ -43,7 +43,8 @@ def create_pipeline_stage(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(require_admin)],
 ) -> PipelineStage:
-    get_company_scoped(db, current, Pipeline, body.pipeline_id)
+    # trava o funil: excluído agora, levaria a etapa nova sem gravar no histórico
+    get_company_scoped(db, current, Pipeline, body.pipeline_id, lock=True)
     stage = PipelineStage(
         type=StageType.OPEN,
         sort=next_sort(db, PipelineStage, pipeline_id=body.pipeline_id),
@@ -102,7 +103,7 @@ def update_pipeline_stage(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(require_admin)],
 ) -> PipelineStage:
-    stage = _get_stage(db, current, stage_id)
+    stage = _get_stage(db, current, stage_id, lock=True)
     for field, value in body.model_dump(exclude_unset=True, exclude_none=True).items():
         setattr(stage, field, value)
     commit_or_409(db, integrity_detail)
@@ -115,7 +116,7 @@ def delete_pipeline_stage(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(require_admin)],
 ) -> None:
-    stage = _get_stage(db, current, stage_id)
+    stage = _get_stage(db, current, stage_id, lock=True)
     if stage.type != StageType.OPEN:
         raise HTTPException(
             status_code=400, detail="As etapas de ganho e de perda não podem ser excluídas"

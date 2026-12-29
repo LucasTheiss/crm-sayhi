@@ -61,7 +61,7 @@ def update_loss_reason(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(require_admin)],
 ) -> LossReason:
-    reason = get_company_scoped(db, current, LossReason, loss_reason_id)
+    reason = get_company_scoped(db, current, LossReason, loss_reason_id, lock=True)
     for field, value in body.model_dump(exclude_unset=True, exclude_none=True).items():
         setattr(reason, field, value)
     commit_or_409(db, duplicate_detail)
@@ -74,5 +74,5 @@ def delete_loss_reason(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(require_admin)],
 ) -> None:
-    db.delete(get_company_scoped(db, current, LossReason, loss_reason_id))
+    db.delete(get_company_scoped(db, current, LossReason, loss_reason_id, lock=True))
     commit_or_409(db, in_use_detail)

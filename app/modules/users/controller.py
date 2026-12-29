@@ -271,4 +271,4 @@ def delete_user(
     # trava os tokens antes do usuário, na ordem das outras rotas: ao contrário dá deadlock
     revoke_tokens(db, user)
     db.delete(user)
-    commit_or_409(db, "Erro de integridade dos dados, valide dependências")
+    commit_or_409(db, "Usuário em uso, desative em vez de excluir")

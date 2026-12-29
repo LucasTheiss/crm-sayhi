@@ -63,7 +63,7 @@ def update_contact(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
 ) -> Contact:
-    contact = get_company_scoped(db, current, Contact, contact_id)
+    contact = get_company_scoped(db, current, Contact, contact_id, lock=True)
     if body.responsible_user_id is not None:
         assert_responsible(db, body.responsible_user_id, contact.company_id)
     nullable = {"phone", "email"}
@@ -80,5 +80,5 @@ def delete_contact(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(require_admin)],
 ) -> None:
-    db.delete(get_company_scoped(db, current, Contact, contact_id))
+    db.delete(get_company_scoped(db, current, Contact, contact_id, lock=True))
     commit_or_409(db, in_use_detail)

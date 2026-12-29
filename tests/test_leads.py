@@ -464,13 +464,15 @@ async def test_related_record_deleted_by_another_request(
 ) -> None:
     path = f"/leads/{(await create(client, user_header, '/leads', **body))['id']}"
     other = await create_pipeline(client, admin_header)
-    admin_id = await my_id(client, admin_header)
+    # não fez nada: quem é autor de evento no histórico não é excluído
+    idle = {"name": "Bia", "email": "bia@example.com", "password": "secret123"}
+    idle_id = (await create(client, admin_header, "/users", **idle))["id"]
     target, changes = {
         "pipelines": (other.id, {"stage_id": other.new}),
         "pipeline_stages": (other.new, {"stage_id": other.new}),
         "contacts": (contact_id, {"contact_id": contact_id}),
         "loss_reasons": (reason_id, {"stage_id": sales.lost, "loss_reason_id": reason_id}),
-        "users": (admin_id, {"responsible_user_id": admin_id}),
+        "users": (idle_id, {"responsible_user_id": idle_id}),
     }[table]
     commit = Session.commit
 

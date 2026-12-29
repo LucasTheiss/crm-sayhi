@@ -121,5 +121,5 @@ def delete_lead(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(require_admin)],
 ) -> None:
-    db.delete(get_company_scoped(db, current, Lead, lead_id))
+    db.delete(get_company_scoped(db, current, Lead, lead_id, lock=True))
     commit_or_409(db, integrity_detail)

@@ -9,7 +9,8 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.auth import assert_company_access, is_superadmin
 from app.core.database import Base
-from app.modules import Company, User
+from app.core.types import LeadOrContact
+from app.modules import Company, Contact, Lead, User
 
 
 # Na rota de lista: page: Annotated[Page, Depends()]
@@ -52,6 +53,13 @@ def get_company_scoped[T: Base](
     obj = get_or_404(db, model, target, lock)
     assert_company_access(current, getattr(obj, "company_id"))
     return obj
+
+
+def get_lead_or_contact(db: Session, current: User, target: LeadOrContact) -> Lead | Contact:
+    if target.lead_id is not None:
+        return get_company_scoped(db, current, Lead, target.lead_id)
+    assert target.contact_id is not None  # LeadOrContact exige um dos dois
+    return get_company_scoped(db, current, Contact, target.contact_id)
 
 
 def list_company_scoped[T: Base](

@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Iterator
+from decimal import Decimal
 
 import pytest
 from docker.errors import DockerException
@@ -14,7 +15,7 @@ from sqlalchemy.orm import Session
 from testcontainers.community.postgres import PostgresContainer
 
 from app.core.database import Base
-from app.modules import Contact, Lead, Task, User
+from app.modules import Contact, Lead, LossReason, Pipeline, PipelineStage, Tag, Task, User
 from app.modules.users.enums import TokenType
 from app.modules.users.service import issue_token
 
@@ -170,9 +171,14 @@ async def create_lead(client: AsyncClient, headers: dict) -> tuple[dict, list[in
 
 # o outro pedido já gravou em `db` e só faz o commit com este esperando: assim a corrida é certa
 async def patch_before_commit(
-    client: AsyncClient, db: Session, path: str, headers: dict, changes: dict
+    client: AsyncClient,
+    db: Session,
+    path: str,
+    headers: dict,
+    changes: dict | None,
+    method: str = "PATCH",
 ) -> Response:
-    patching = asyncio.create_task(client.patch(path, headers=headers, json=changes))
+    patching = asyncio.create_task(client.request(method, path, headers=headers, json=changes))
     waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
     while not (patching.done() or db.scalar(waiting)):
         await asyncio.sleep(0.01)
@@ -200,6 +206,13 @@ async def test_lead_moved_while_another_request_closes_it(
     closed = (await client.patch(path, headers=admin_header, json=closing)).json()
     assert closed["closed_at"] is not None
     assert (await client.get(path, headers=admin_header)).json() == closed
+
+    # nem que o evento guarda a mesma data, ao fechar e ao reabrir
+    await client.patch(path, headers=admin_header, json={"stage_id": contacted})
+    timeline = await client.get(f"/history?lead_id={lead['id']}&limit=2", headers=admin_header)
+    reopening, closing_event = [row["payload"] for row in timeline.json()]
+    assert closing_event["after"]["closed_at"] == closed["closed_at"]
+    assert reopening["before"]["closed_at"] == closed["closed_at"]
 
 
 @pytest.mark.asyncio
@@ -275,3 +288,133 @@ def test_lead_checks_the_pipeline_before_the_stage(migrated: Engine) -> None:
         fks = connection.scalars(text(query)).all()
     # o motivo está na migration de leads; quem recriar uma das duas FKs recria a outra
     assert fks.index("fk_leads_pipeline_id") < fks.index("fk_leads_stage_id")
+
+
+# o "antes" do evento sai do que foi lido: sem trava, seria o de antes do outro pedido
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model", [Lead, Contact, Pipeline, PipelineStage, Tag, LossReason])
+async def test_event_starts_from_what_the_other_request_left(
+    client: AsyncClient, db: Session, admin_header: dict, user_header: dict, model: type[Base]
+) -> None:
+    lead, _ = await create_lead(client, admin_header)
+    admin_id = lead["responsible_user_id"]
+    user_id = (await client.get("/users/me", headers=user_header)).json()["id"]
+    # um body só para todos: cada rota ignora o campo que não é dela
+    body = {"name": "Ana", "color": "#ff0000", "pipeline_id": lead["pipeline_id"]}
+    body["responsible_user_id"] = admin_id
+    table = model.__tablename__
+    created = (await client.post(f"/{table}", headers=admin_header, json=body)).json()
+    record, path = db.get_one(model, created["id"]), f"/{table}/{created['id']}"
+
+    field, first, second = {
+        Lead: ("price", Decimal("10.00"), "20.00"),
+        Contact: ("responsible_user_id", user_id, admin_id),
+    }.get(model, ("name", "Bia", "Carla"))
+    setattr(record, field, first)
+    db.flush()
+    patched = await patch_before_commit(client, db, path, admin_header, {field: second})
+    assert patched.status_code == 200
+    target = {Lead: "?lead_id=", Contact: "?contact_id="}.get(model)
+    url = f"/history{target}{created['id']}" if target else "/history/company"
+    last, previous, *_ = (await client.get(url, headers=admin_header)).json()
+    assert (last["author_id"], previous["author_id"]) == (admin_id, None)  # `db` não tem autor
+    assert last["payload"]["before"] == previous["payload"]["after"]
+
+    # excluir duas vezes: sem trava, as duas respondiam 204 e cada uma deixava um evento
+    db.delete(record)
+    db.flush()
+    gone = await patch_before_commit(client, db, path, admin_header, None, "DELETE")
+    assert gone.status_code == 404
+    listed = await client.get("/history/company?limit=200", headers=admin_header)
+    events = [row for row in listed.json() if row["type"] == "deleted"]
+    assert len([row for row in events if row["payload"]["record"]["table"] == table]) == 1
+
+
+@pytest.mark.asyncio
+async def test_stage_created_while_its_pipeline_is_deleted(
+    client: AsyncClient, db: Session, admin_header: dict
+) -> None:
+    pipeline = await client.post("/pipelines", headers=admin_header, json={"name": "Vendas"})
+    pipeline_id = pipeline.json()["id"]
+    # a trava de DELETE /pipelines, que ainda vai ler as etapas
+    db.delete(db.get_one(Pipeline, pipeline_id, with_for_update={"key_share": True}))
+    stage = {"pipeline_id": pipeline_id, "name": "Contato", "color": "#ff0000"}
+    refused = await patch_before_commit(client, db, "/pipeline_stages", admin_header, stage, "POST")
+    # sem trava, a etapa entrava e podia sair com o funil sem deixar evento
+    assert refused.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_task_completed_while_its_lead_is_deleted(
+    client: AsyncClient, db: Session, admin_header: dict
+) -> None:
+    lead, _ = await create_lead(client, admin_header)
+    body = {"name": "Ana", "type": "call", "text": "Ligar", "due_at": "2026-12-31T15:00:00Z"}
+    body |= {field: lead[field] for field in ("stage_id", "responsible_user_id")}
+    done = {"is_completed": True}
+
+    async def create_task() -> tuple[int, str]:
+        created = await client.post("/leads", headers=admin_header, json=body)
+        lead_id = created.json()["id"]
+        task = await client.post("/tasks", headers=admin_header, json={**body, "lead_id": lead_id})
+        return lead_id, f"/tasks/{task.json()['id']}"
+
+    # o pedido trava a tarefa e espera o lead, que é de `db`; no commit, `db` espera a tarefa
+    lead_id, path = await create_task()
+    db.execute(text("SET LOCAL deadlock_timeout = '10s'"))  # quem desiste é sempre o pedido
+    db.delete(db.get_one(Lead, lead_id, with_for_update=True))
+    refused = await patch_before_commit(client, db, path, admin_header, done)
+    assert refused.status_code == 409
+    assert refused.json() == {
+        "detail": "Outro pedido mexeu nos mesmos dados ao mesmo tempo, tente de novo"
+    }
+
+    # os dois pela API: quem chega primeiro varia, então repete
+    for _ in range(5):
+        lead_id, path = await create_task()
+        completed, deleted = await asyncio.gather(
+            client.patch(path, headers=admin_header, json=done),
+            client.delete(f"/leads/{lead_id}", headers=admin_header),
+        )
+        assert (completed.status_code, deleted.status_code) in (
+            (200, 204),
+            (404, 204),
+            (409, 204),
+            (200, 409),
+        )
+
+
+@pytest.mark.asyncio
+async def test_comment_while_the_lead_is_deleted(
+    client: AsyncClient, db: Session, admin_header: dict
+) -> None:
+    lead, _ = await create_lead(client, admin_header)
+    body = {"lead_id": lead["id"], "text": "Oi"}
+    db.delete(db.get_one(Lead, lead["id"]))
+    db.flush()
+    refused = await patch_before_commit(client, db, "/history", admin_header, body, "POST")
+    assert refused.status_code == 409
+    assert refused.json() == {
+        "detail": "Não foi possível salvar o comentário, recarregue a página e tente de novo"
+    }
+
+    # quem chega primeiro varia, então repete
+    record = {field: lead[field] for field in ("name", "stage_id", "responsible_user_id")}
+    for _ in range(20):
+        created = await client.post("/leads", headers=admin_header, json=record)
+        body["lead_id"] = created.json()["id"]
+        commented, deleted = await asyncio.gather(
+            client.post("/history", headers=admin_header, json=body),
+            client.delete(f"/leads/{body['lead_id']}", headers=admin_header),
+        )
+        assert commented.status_code in (201, 404, 409), commented.text
+        assert deleted.status_code == 204, deleted.text
+
+
+@pytest.mark.asyncio
+async def test_comment_with_null_character_is_422(client: AsyncClient, admin_header: dict) -> None:
+    lead, _ = await create_lead(client, admin_header)
+    body = {"lead_id": lead["id"], "text": "a\x00b"}
+    refused = await client.post("/history", headers=admin_header, json=body)
+    assert refused.status_code == 422
+    assert refused.json() == {"detail": "Valor inválido, revise os dados enviados"}

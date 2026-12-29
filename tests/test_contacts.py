@@ -271,7 +271,8 @@ async def test_responsible_deleted_by_another_request(
 async def test_delete_with_dependents(
     client: AsyncClient, admin_header: dict, user_header: dict, body: dict
 ) -> None:
-    contact = await create_contact(client, user_header, body)
+    # criado pelo admin: autor de evento também não é excluído, e aqui a causa é o responsável
+    contact = await create_contact(client, admin_header, body)
     responsible = body["responsible_user_id"]
     in_use = await client.delete(f"/users/{responsible}", headers=admin_header)
     assert in_use.status_code == 409

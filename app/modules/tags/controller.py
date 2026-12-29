@@ -61,7 +61,7 @@ def update_tag(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(require_admin)],
 ) -> Tag:
-    tag = get_company_scoped(db, current, Tag, tag_id)
+    tag = get_company_scoped(db, current, Tag, tag_id, lock=True)
     for field, value in body.model_dump(exclude_unset=True, exclude_none=True).items():
         setattr(tag, field, value)
     commit_or_409(db, duplicate_detail)
@@ -74,5 +74,5 @@ def delete_tag(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(require_admin)],
 ) -> None:
-    db.delete(get_company_scoped(db, current, Tag, tag_id))
+    db.delete(get_company_scoped(db, current, Tag, tag_id, lock=True))
     commit_or_409(db, integrity_detail)

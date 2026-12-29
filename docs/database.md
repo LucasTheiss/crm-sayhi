@@ -14,7 +14,7 @@
 | `custom_fields` | Definição dos campos opcionais por entidade. Valores ficam em `custom_fields` (jsonb) no lead/contato. |
 | `tags` / `taggings` | Etiquetas de lead ou contato. |
 | `tasks` | Tarefas com prazo e responsável, ligadas a um lead ou contato. |
-| `history` | Timeline: comentários manuais e eventos automáticos (mudança de etapa, valor, responsável). |
+| `history` | Timeline de lead e contato: comentários manuais e eventos automáticos (mudança de etapa, valor, responsável). E eventos da empresa: mudança de configuração, e lead ou contato excluído. |
 | `loss_reasons` | Motivos de perda, exigidos quando o lead vai para a etapa `lost`. |
 
 ## Diagrama
@@ -156,12 +156,12 @@ erDiagram
         string result "nullable"
     }
     HISTORY {
-        int id PK
+        bigint id PK
         int company_id FK
         int lead_id FK "nullable"
         int contact_id FK "nullable"
         int author_id FK "nullable"
-        string type "comment|stage_changed|price_changed|responsible_changed"
+        string type "comment|created|updated|deleted|stage_changed|price_changed|responsible_changed|contact_changed|task_completed"
         jsonb payload
         datetime created_at
     }
@@ -174,14 +174,29 @@ erDiagram
 - **Isolamento de tenant:** toda tabela de negócio tem `company_id`; toda query filtra por ele. `pipeline_stages` e `taggings` não têm: a empresa é a do funil e a da tag.
 - **Usuário:** `company_id` nulo é só do superadmin. Quem sai é desativado (`is_active`): não faz mais nada no sistema nem pode ser escolhido como responsável.
 - **Repetição:** e-mail de usuário e nome de empresa são únicos no sistema; nome de tag, nome de motivo de perda e e-mail de contato, dentro da empresa. Nome de empresa, de tag e de motivo não diferencia maiúscula. Contato sem e-mail não repete ninguém. Todo e-mail é gravado em minúscula.
-- **Exclusão:** excluir lead ou contato apaga as tarefas, o histórico e os vínculos de tag dele. Excluir tag tira ela de todos os leads e contatos. Excluir funil apaga as etapas dele; funil, etapa ou contato com lead não é excluído. Usuário responsável por algum registro não pode ser excluído, só desativado.
+- **Exclusão:** excluir lead ou contato apaga as tarefas, o histórico e os vínculos de tag dele. Excluir tag tira ela de todos os leads e contatos. Excluir funil apaga as etapas dele; funil, etapa ou contato com lead não é excluído. Usuário responsável por algum registro, ou autor de algum evento do histórico, não pode ser excluído, só desativado. Empresa com histórico também não é excluída.
 - **Funil:** nasce com as etapas `Novo` (`open`), `Ganho` (`won`) e `Perdido` (`lost`). Tem sempre exatamente 1 `won`, 1 `lost` e ao menos 1 `open`; a primeira `open` na ordem é a de entrada. `leads.stage_id` deve pertencer a `leads.pipeline_id` (validado na aplicação).
 - **Funil fixado:** `is_pinned` põe o funil no topo da lista, para a empresa inteira. Pode haver vários; a ordem é fixados primeiro, depois `sort`.
 - **Perda:** lead em etapa `lost` exige `loss_reason_id`; entrar em `won`/`lost` preenche `closed_at`, e trocar entre os dois grava data nova. Reabrir limpa `closed_at` e `loss_reason_id`.
 - **Lead × Contato:** N:1. Uma pessoa pode ter vários negócios; cada negócio tem no máximo uma pessoa.
 - **Tarefa:** nasce aberta, sem `result`, e concluir não exige escrever um. Pode passar para outro lead ou contato.
+- **Histórico:** o evento é gravado sozinho, no mesmo commit da mudança, com quem e quando; `author_id` nulo é mudança feita fora da API. Evento não muda nem é excluído; comentário, só pelo superadmin. A linha do tempo do lead ou contato é de qualquer usuário da empresa. O evento da empresa, sem lead nem contato, só o admin vê. Todo evento tem `before` e `after` no `payload`, com `{}` no lado que não existe, e o id de outra tabela vai com o nome: `"stage": {"id": 3, "name": "Novo"}`. O da empresa tem também `record`, com `table`, `id` e `name` do registro e, na etapa, `pipeline`.
+
+  | `type` | Onde | O que `before` e `after` guardam |
+  |---|---|---|
+  | `comment` | Lead, contato | Nada: o `payload` é só `text` |
+  | `created` | Lead | `pipeline`, `stage`, `price`, `responsible_user`, `contact` |
+  | `created` | Contato | `responsible_user` |
+  | `stage_changed` | Lead | `pipeline`, `stage`, `loss_reason`, `closed_at`, mesmo que só o motivo mude |
+  | `price_changed` | Lead | `price` |
+  | `contact_changed` | Lead | `contact` |
+  | `responsible_changed` | Lead, contato | `responsible_user` |
+  | `task_completed` | Lead ou contato da tarefa | Só em `after`: `id`, `type`, `text`, `result`. Reabrir não grava |
+  | `created`, `updated`, `deleted` | Empresa: funil, etapa, tag, motivo de perda | As colunas do registro, sem ids; em `updated`, só as que mudaram |
+  | `deleted` | Empresa: lead, contato | `name` e, no lead, `price` |
+
 - **Campos personalizados:** definição em `custom_fields`; valor em `leads.custom_fields` / `contacts.custom_fields` (jsonb, chave = `code`), índice GIN.
-- **Exclusive arc** (`history`, `tasks`, `taggings`): FKs opcionais `lead_id` / `contact_id`, exatamente uma preenchida. Para ligar a um novo tipo de entidade, adiciona-se uma coluna FK e ajusta-se o CHECK.
+- **Exclusive arc** (`history`, `tasks`, `taggings`): FKs opcionais `lead_id` / `contact_id`, exatamente uma preenchida. A exceção é o evento da empresa, em `history`, que não tem nenhuma. Para ligar a um novo tipo de entidade, adiciona-se uma coluna FK e ajusta-se o CHECK.
 
 ```sql
 CREATE TABLE history (
@@ -190,13 +205,15 @@ CREATE TABLE history (
   lead_id    int  REFERENCES leads(id)    ON DELETE CASCADE,
   contact_id int  REFERENCES contacts(id) ON DELETE CASCADE,
   author_id  int  REFERENCES users(id),
-  type       text NOT NULL,
-  payload    jsonb,
+  type       text NOT NULL,  -- com CHECK dos valores
+  payload    jsonb NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
-  CHECK ((lead_id IS NULL) <> (contact_id IS NULL))
+  CHECK ((lead_id IS NULL) <> (contact_id IS NULL)
+    OR (lead_id IS NULL AND type IN ('created', 'updated', 'deleted')))
 );
-CREATE INDEX ON history (lead_id, created_at)    WHERE lead_id IS NOT NULL;
-CREATE INDEX ON history (contact_id, created_at) WHERE contact_id IS NOT NULL;
+CREATE INDEX ON history (lead_id, company_id, id)    WHERE lead_id IS NOT NULL;
+CREATE INDEX ON history (contact_id, company_id, id) WHERE contact_id IS NOT NULL;
+CREATE INDEX ON history (company_id, id)             WHERE coalesce(lead_id, contact_id) IS NULL;
 ```
 
 `tasks` e `taggings` seguem o mesmo padrão (`taggings` com `UNIQUE (lead_id, tag_id)` e `UNIQUE (contact_id, tag_id)`).

@@ -57,7 +57,9 @@ async def test_crud(
     assert updated.json() == {**contact, **changes}
     assert (await client.get(path, headers=user_header)).json() == updated.json()
 
-    assert (await client.delete(path, headers=user_header)).status_code == 204
+    # só o admin exclui
+    assert (await client.delete(path, headers=user_header)).status_code == 403
+    assert (await client.delete(path, headers=admin_header)).status_code == 204
     assert (await client.get(path, headers=user_header)).status_code == 404
 
 
@@ -155,6 +157,7 @@ async def test_custom_fields_are_ignored(
 async def test_company_scope(
     client: AsyncClient,
     superadmin_header: dict,
+    admin_header: dict,
     user_header: dict,
     other_company: dict,
     outsider_id: int,
@@ -177,7 +180,7 @@ async def test_company_scope(
         ("PATCH", path, {"name": "x"}),
         ("DELETE", path, None),
     ):
-        response = await client.request(method, url, headers=user_header, json=payload)
+        response = await client.request(method, url, headers=admin_header, json=payload)
         assert response.status_code == 404, (method, url)
 
     without_company = await client.post("/contacts", headers=superadmin_header, json=body)
@@ -266,11 +269,11 @@ async def test_responsible_deleted_by_another_request(
 
 @pytest.mark.asyncio
 async def test_delete_with_dependents(
-    client: AsyncClient, superadmin_header: dict, user_header: dict, body: dict
+    client: AsyncClient, admin_header: dict, user_header: dict, body: dict
 ) -> None:
     contact = await create_contact(client, user_header, body)
     responsible = body["responsible_user_id"]
-    in_use = await client.delete(f"/users/{responsible}", headers=superadmin_header)
+    in_use = await client.delete(f"/users/{responsible}", headers=admin_header)
     assert in_use.status_code == 409
 
     task = {
@@ -282,7 +285,7 @@ async def test_delete_with_dependents(
     }
     assert (await client.post("/tasks", headers=user_header, json=task)).status_code == 201
     # as tarefas do contato vão junto
-    deleted = await client.delete(f"/contacts/{contact['id']}", headers=user_header)
+    deleted = await client.delete(f"/contacts/{contact['id']}", headers=admin_header)
     assert deleted.status_code == 204
     assert (await client.get("/tasks", headers=user_header)).json() == []
 

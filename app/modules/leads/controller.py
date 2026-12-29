@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.core.auth import get_current_user
+from app.core.auth import get_current_user, require_admin
 from app.core.database import get_db
 from app.core.shared_db import (
     Page,
@@ -119,7 +119,7 @@ def update_lead(
 def delete_lead(
     lead_id: int,
     db: Annotated[Session, Depends(get_db)],
-    current: Annotated[User, Depends(get_current_user)],
+    current: Annotated[User, Depends(require_admin)],
 ) -> None:
     db.delete(get_company_scoped(db, current, Lead, lead_id))
     commit_or_409(db, integrity_detail)

@@ -103,7 +103,9 @@ async def test_crud(
     }
     assert (await client.get(path, headers=user_header)).json() == updated.json()
 
-    assert (await client.delete(path, headers=user_header)).status_code == 204
+    # só o admin exclui
+    assert (await client.delete(path, headers=user_header)).status_code == 403
+    assert (await client.delete(path, headers=admin_header)).status_code == 204
     assert (await client.get(path, headers=user_header)).status_code == 404
 
 
@@ -368,6 +370,7 @@ async def outside(
 async def test_company_scope(
     client: AsyncClient,
     superadmin_header: dict,
+    admin_header: dict,
     user_header: dict,
     outside: SimpleNamespace,
     body: dict,
@@ -387,7 +390,7 @@ async def test_company_scope(
         ("PATCH", path, {"name": "x"}),
         ("DELETE", path, None),
     ):
-        response = await client.request(method, url, headers=user_header, json=payload)
+        response = await client.request(method, url, headers=admin_header, json=payload)
         assert response.status_code == 404, (method, url)
         assert response.json() == NOT_FOUND, (method, url)
 
@@ -510,7 +513,9 @@ async def test_what_a_lead_uses_is_not_deleted(
 
 
 @pytest.mark.asyncio
-async def test_delete_takes_the_tasks(client: AsyncClient, user_header: dict, body: dict) -> None:
+async def test_delete_takes_the_tasks(
+    client: AsyncClient, admin_header: dict, user_header: dict, body: dict
+) -> None:
     lead = await create(client, user_header, "/leads", **body)
     task = {
         "lead_id": lead["id"],
@@ -520,7 +525,7 @@ async def test_delete_takes_the_tasks(client: AsyncClient, user_header: dict, bo
         "due_at": "2026-12-31T15:00:00Z",
     }
     await create(client, user_header, "/tasks", **task)
-    deleted = await client.delete(f"/leads/{lead['id']}", headers=user_header)
+    deleted = await client.delete(f"/leads/{lead['id']}", headers=admin_header)
     assert deleted.status_code == 204
     assert (await client.get("/tasks", headers=user_header)).json() == []
 

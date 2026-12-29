@@ -5,6 +5,7 @@ from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.database import Base
 from app.main import app
 from app.modules import Company, User
 
@@ -50,6 +51,15 @@ async def test_id_from_other_company_answers_like_a_missing_one(
             refused = await client.get(f"/{table}/{target}", headers=admin_header)
             assert refused.status_code == 404, (table, target)
             assert refused.json() == {"detail": "Registro não encontrado"}, (table, target)
+
+
+# sem company_id ali, a consulta repetida lê o índice da empresa inteira
+def test_index_of_a_foreign_key_has_company_id_right_after() -> None:
+    for table in Base.metadata.tables.values():
+        for index in table.indexes:
+            first_two = list(index.columns)[:2]
+            if "company_id" in table.columns and first_two and first_two[0].foreign_keys:
+                assert "company_id" in [column.name for column in first_two], index.name
 
 
 @pytest.mark.asyncio

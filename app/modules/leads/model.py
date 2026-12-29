@@ -14,8 +14,10 @@ class Lead(Base):
     __table_args__ = (
         # id no fim: a lista já sai do índice na ordem, do mais novo para o mais antigo
         Index("ix_leads_company_id_id", "company_id", "id"),
-        Index("ix_leads_stage_id_id", "stage_id", "id"),
-        Index("ix_leads_contact_id_id", "contact_id", "id"),
+        # company_id no meio: sem ele, o plano genérico lê o índice da empresa inteira, 10 ms
+        # em vez de 0,7 ms com 100 mil leads
+        Index("ix_leads_stage_id_company_id_id", "stage_id", "company_id", "id"),
+        Index("ix_leads_contact_id_company_id_id", "contact_id", "company_id", "id"),
         Index("ix_leads_custom_fields", "custom_fields", postgresql_using="gin"),
     )
     # o UPDATE já devolve updated_at: reler depois do commit daria 500 se excluíssem a linha

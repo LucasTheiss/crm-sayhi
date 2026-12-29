@@ -35,9 +35,9 @@ type: Mapped[TaskType] = mapped_column(  # class TaskType(StrEnum), em enums.py
 
 - Tamanhos: nome de pessoa, contato ou lead 200; nome de configuração (tag, etapa, funil, motivo) 100; e-mail 320; telefone 30; cor 7 (`#rrggbb`); texto longo `Text`.
 - `JSONB` direto, sem `with_variant`: o SQLite dos testes aceita.
-- Unique de negócio inclui a empresa: `UniqueConstraint("company_id", "name", name="uq_tags_company_id_name")`.
+- Unique de negócio inclui a empresa: `UniqueConstraint("company_id", "email", name="uq_contacts_company_id_email")`. Nome único não diferencia maiúscula: `Index("uq_tags_company_id_name_lower", "company_id", text("lower(name)"), unique=True)`.
 - Tabela que cresce com o uso (`leads`, `tasks`, `history`) tem índice que começa por `company_id`; unique com a empresa já serve. Sem ele, listar 20 registros de uma empresa pequena varre os de todas: 12 ms contra 0,04 ms, em 300 mil linhas.
-- Índice de FK usada como filtro leva `company_id` logo depois dela: `(lead_id, company_id, due_at, id)`. Sem ele, a consulta repetida lê o índice da empresa inteira: 0,6 ms viram 5 ms.
+- Índice de FK usada como filtro leva `company_id` logo depois dela: `(lead_id, company_id, due_at, id)`. Sem ele, a consulta repetida lê o índice da empresa inteira: 0,6 ms viram 5 ms. `tests/test_main.py` confere.
 - Lead ou contato, exatamente um (`tasks`, `history`, `taggings`): `CheckConstraint("(lead_id IS NULL) <> (contact_id IS NULL)", name="ck_tasks_target")`. Sem `num_nonnulls`: o SQLite dos testes não tem.
 
 ## Migration

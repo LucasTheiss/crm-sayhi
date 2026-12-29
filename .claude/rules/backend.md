@@ -6,7 +6,7 @@ paths:
 
 # Backend
 
-Módulo completo para copiar: `.claude/skills/new-module/SKILL.md`. Não copie de `users` (permissões próprias) nem de `companies` (só superadmin).
+Módulo completo para copiar: `app/modules/tags/`, com `tests/test_tags.py`. Não copie de `users` (permissões próprias) nem de `companies` (só superadmin).
 
 ## Rotas (`controller.py`)
 
@@ -43,6 +43,7 @@ Use os helpers de `app/core/shared_db.py`; não escreva `select` com filtro de e
 - Limite igual ao da coluna: `String(100)` pede `max_length=100`.
 - Nome é `Name`, de `app/core/types.py`: tira os espaços das pontas e recusa vazio. E-mail é `Email`, do mesmo arquivo: grava em minúscula. Cor é `str` com `Field(pattern=HEX_COLOR)`, também de lá.
 - Data e hora no body é `DueAt`, de `app/modules/tasks/view.py`: `AwareDatetime` sozinho aceita número e data que depois não dá para ler. O segundo módulo que precisar dele o leva para `app/core/types.py`.
+- Lead ou contato, exatamente um: herde de `LeadOrContact`, de `app/core/types.py`. Em filtro de lista, `Annotated[LeadOrContact, Query()]`.
 - PATCH: `null` em coluna obrigatória mantém o valor; em coluna nullable, limpa.
 
 ## Erros
@@ -54,7 +55,7 @@ Use os helpers de `app/core/shared_db.py`; não escreva `select` com filtro de e
 | 400 | Pedido válido que a regra de negócio proíbe |
 | 403 | Registro da empresa, papel sem permissão |
 | 404 | Não existe, é de outra empresa ou foi excluído durante a edição (`commit_or_409` cuida) |
-| 409 | Unique ou FK, via `commit_or_409` |
+| 409 | Unique ou FK, via `commit_or_409`. Deadlock, que `app/main.py` responde sozinho |
 | 422 | Formato; o Pydantic responde sozinho, e `app/main.py` cobre o valor que o Postgres recusa (id grande demais, `\u0000`) |
 | 429 | Tentativas demais, via `app/core/rate_limit.py` |
 

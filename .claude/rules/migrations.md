@@ -37,6 +37,7 @@ type: Mapped[TaskType] = mapped_column(  # class TaskType(StrEnum), em enums.py
 - `JSONB` direto, sem `with_variant`: o SQLite dos testes aceita.
 - Unique de negócio inclui a empresa: `UniqueConstraint("company_id", "name", name="uq_tags_company_id_name")`.
 - Tabela que cresce com o uso (`leads`, `tasks`, `history`) tem índice que começa por `company_id`; unique com a empresa já serve. Sem ele, listar 20 registros de uma empresa pequena varre os de todas: 12 ms contra 0,04 ms, em 300 mil linhas.
+- Índice de FK usada como filtro leva `company_id` logo depois dela: `(lead_id, company_id, due_at, id)`. Sem ele, a consulta repetida lê o índice da empresa inteira: 0,6 ms viram 5 ms.
 - Lead ou contato, exatamente um (`tasks`, `history`, `taggings`): `CheckConstraint("(lead_id IS NULL) <> (contact_id IS NULL)", name="ck_tasks_target")`. Sem `num_nonnulls`: o SQLite dos testes não tem.
 
 ## Migration
@@ -48,7 +49,7 @@ type: Mapped[TaskType] = mapped_column(  # class TaskType(StrEnum), em enums.py
    - Constraint com nome `None` ganha nome (`fk_tags_company_id`, `uq_...`, `ck_...`); sem nome, o downgrade quebra.
    - FK do pai antes da do filho (`pipeline_id`, depois `stage_id`): o Postgres confere na ordem de criação, e ao contrário criar o registro enquanto alguém exclui o pai dá deadlock.
    - Coluna obrigatória em tabela que já existe precisa de `server_default`, ou de três passos: nullable, preencher, `NOT NULL`. Só dispensa se nenhuma rota gravou na tabela.
-4. Com banco: `upgrade head`, `downgrade -1`, `upgrade head`. Sem banco: `uv run alembic upgrade head --sql`.
+4. Com banco: `upgrade head`, `downgrade -1`, `upgrade head`. Sem banco: `uv run alembic upgrade head --sql`. `alembic check` não compara CHECK nem o `WHERE` de índice parcial: confira com `\d tabela`. Downgrade que volta para `NOT NULL` preenche os nulos antes.
 5. `uv run alembic heads` mostra uma só. Apareceram duas: aponte o `down_revision` da sua para a outra.
 
 Migration que já está na `main` não se edita: crie outra.

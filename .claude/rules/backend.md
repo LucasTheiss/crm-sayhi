@@ -27,11 +27,12 @@ Use os helpers de `app/core/shared_db.py`; não escreva `select` com filtro de e
 | Empresa do registro novo | `resolve_company_id(db, current, body.company_id)` |
 | Id de FK vindo no body | `assert_same_company(db, Model, id, company_id)` |
 | `responsible_user_id` do body | `assert_responsible(db, id, company_id)`: da empresa e ativo |
+| Lead ou contato do pedido | `get_lead_or_contact(db, current, target)`, com `target: LeadOrContact` |
 | Posição do registro novo, em tabela com `sort` | `next_sort(db, Model, company_id=company_id)` |
 | Gravar a ordem nova | `reorder(db, Model, ids, company_id=company_id)`: 400 se faltar, sobrar ou repetir id |
 | Gravar | `commit_or_409(db, detail)` |
 
-- Toda lista é paginada por `Page`: `?limit=` (50, até 200) e `?offset=`. O corpo é a lista, sem envelope.
+- Toda lista é paginada por `Page`: `?limit=` (50, até 200) e `?offset=`. O corpo é a lista, sem envelope. Só `history` usa cursor (`?before_id=`), porque recebe linha no topo o tempo todo.
 - Depois de `commit_or_409`, devolva o objeto sem `db.refresh`, em POST e PATCH: outro pedido pode ter excluído a linha, e reler daria 500.
 - Outra empresa responde 404, igual a inexistente. 403 confirmaria que o id existe.
 - Todo id do body (`contact_id`, `stage_id`, `responsible_user_id`) é conferido, em POST e PATCH. Sem isso, um lead aponta para contato de outro cliente.
@@ -74,7 +75,15 @@ Rota comum não escreve nada: o limite geral por IP em `app/main.py` já cobre. 
 
 ## Camadas
 
-Rota chama helper de `core` e model direto. Sem repository e sem classe de serviço. Regra além de CRUD (mover etapa, fechar lead, gravar histórico) é função em `service.py` que recebe `db` e não faz commit: a rota faz um commit só, e tudo entra ou nada entra.
+Rota chama helper de `core` e model direto. Sem repository e sem classe de serviço. Regra além de CRUD (mover etapa, fechar lead) é função em `service.py` que recebe `db` e não faz commit: a rota faz um commit só, e tudo entra ou nada entra.
+
+## Histórico
+
+O evento é gravado sozinho, no commit da mudança: `app/modules/history/service.py` ouve a sessão.
+
+- Model novo entra em `EVENTS`, nesse arquivo, ou na lista dos que ficam de fora, em `tests/test_history.py`. Configuração da empresa é uma linha: `Model: _configuration(Model)`.
+- PATCH e DELETE dessas tabelas usam `lock=True`: o valor de antes sai do que foi lido.
+- `update()` e `delete()` em massa e `ON DELETE CASCADE` passam por fora: grave o evento à mão.
 
 ## Imports
 

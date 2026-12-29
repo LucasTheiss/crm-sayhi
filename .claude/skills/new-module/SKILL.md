@@ -11,7 +11,7 @@ Entrega: tabela, migration, CRUD isolado por empresa e testes, iguais aos do mó
 
 1. **Setup.** Não existe `resolve_company_id` em `app/core/shared_db.py`? Faça `setup.md` (nesta pasta) antes.
 2. **Defina.** Em `docs/database.md`, leia a entidade no diagrama e a seção Regras. Em `docs/decisions.md`, veja quem pode gravar. Campo ou regra que não está lá: pergunte, não invente. Módulo na tabela "Módulos parados" espera a decisão.
-3. **Model** em `model.py` e export em `app/modules/__init__.py`.
+3. **Model** em `model.py`, export em `app/modules/__init__.py`, e em `EVENTS` ou na lista dos que ficam de fora (`backend.md`, Histórico).
 4. **Migration** pelos passos de `.claude/rules/migrations.md`.
 5. **Schemas** em `view.py`.
 6. **Rotas** em `controller.py` e registro em `app/main.py`.
@@ -32,7 +32,7 @@ Leia os quatro arquivos antes de escrever e copie a forma deles.
 ## Quando o módulo foge do exemplo
 
 - **Qualquer usuário grava:** `get_current_user` também nas rotas de escrita, sem o teste de 403. Veja `tasks`.
-- **Lead ou contato, exatamente um:** o `Create` herda de `LeadOrContact`. Veja `tasks`.
+- **Lead ou contato, exatamente um:** o `Create` herda de `LeadOrContact`, e a rota busca o alvo com `get_lead_or_contact`. Veja `taggings`.
 - **FK no body:** `assert_same_company(db, Contact, body.contact_id, company_id)` antes de gravar. No PATCH, só se veio com valor (`null` mantém o que está), com o `company_id` do registro. Teste com id de outra empresa.
 - **Coluna nullable no PATCH:** `null` limpa, então troque o laço:
 

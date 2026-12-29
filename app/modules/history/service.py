@@ -130,8 +130,11 @@ def _values(
 ) -> dict[str, Any]:
     values: dict[str, Any] = {}
     for field in fields:
-        replaced = inspect(record).attrs[field].history.deleted
-        value = replaced[0] if old and replaced else getattr(record, field)
+        value = getattr(record, field)
+        changes = inspect(record).attrs[field].history
+        if old and changes.added:
+            # vem vazio se trocaram o valor sem ler a linha: para aqui, e não grava um falso
+            [value] = changes.deleted
         foreign_key = next(iter(record.__table__.c[field].foreign_keys), None)
         if foreign_key is None:
             values[field] = value

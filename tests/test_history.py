@@ -365,13 +365,20 @@ async def test_refused_request_leaves_no_event(
 
 
 @pytest.mark.asyncio
-async def test_change_made_by_a_script_has_no_author(
+async def test_change_made_by_a_script(
     client: AsyncClient, db: Session, admin_header: dict, admin: dict
 ) -> None:
-    db.add(Tag(company_id=admin["company_id"], name="Quente", color="#ff0000"))
+    tag = Tag(company_id=admin["company_id"], name="Quente", color="#ff0000")
+    db.add(tag)
     db.commit()
     [event] = await history(client, admin_header, "/company")
     assert (event["author_id"], event["author_name"]) == (None, None)
+
+    # a sessão padrão esquece os valores no commit: o evento diria que o antigo já era o novo
+    db.expire(tag)
+    tag.name = "Frio"
+    with pytest.raises(ValueError, match="not enough values"):
+        db.commit()
 
 
 @pytest.mark.asyncio

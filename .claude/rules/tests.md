@@ -30,4 +30,4 @@ Rodar um: `uv run pytest tests/test_users.py -k nome`. Cobertura: `uv run pytest
 
 SQLite perde o fuso das datas, não trava linha, aceita id enorme e não tem as funções do Postgres. O que depender disso vai em `tests/test_postgres.py`, com as mesmas fixtures. Pede Docker ligado: sem ele os testes desse arquivo são pulados, e isso vai no resumo.
 
-Dois pedidos ao mesmo tempo: `asyncio.gather` em `tests/test_postgres.py`, repetido, porque quem chega primeiro varia.
+Dois pedidos ao mesmo tempo: `asyncio.gather` em `tests/test_postgres.py`, repetido, porque quem chega primeiro varia. Se a falha não aparece em toda rodada, abra a transação rival no `db` e faça o commit dela só com o pedido já esperando (`pg_locks`).

@@ -15,10 +15,13 @@ Tabelas, campos e relações vêm de `docs/database.md`. Model e migration entra
 company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"))
 contact_id: Mapped[int | None] = mapped_column(ForeignKey("contacts.id"))  # nullable pelo tipo
 name: Mapped[str] = mapped_column(String(200))
-price: Mapped[Decimal] = mapped_column(Numeric(12, 2))  # nunca float; no JSON sai como texto
+price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))  # nunca float; no JSON sai como texto
 custom_fields: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
 closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+updated_at: Mapped[datetime] = mapped_column(  # com __mapper_args__ = {"eager_defaults": True}
+    DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+)  # assim o PATCH devolve a data nova sem db.refresh
 type: Mapped[TaskType] = mapped_column(  # class TaskType(StrEnum), em enums.py
     Enum(
         TaskType,
@@ -43,6 +46,7 @@ type: Mapped[TaskType] = mapped_column(  # class TaskType(StrEnum), em enums.py
 3. Corrija o arquivo gerado:
    - Tipo igual ao do model: `postgresql.JSONB()` e não `sa.JSON()`, `sa.DateTime(timezone=True)`. Nenhum teste pega a diferença.
    - Constraint com nome `None` ganha nome (`fk_tags_company_id`, `uq_...`, `ck_...`); sem nome, o downgrade quebra.
+   - FK do pai antes da do filho (`pipeline_id`, depois `stage_id`): o Postgres confere na ordem de criação, e ao contrário criar o registro enquanto alguém exclui o pai dá deadlock.
    - Coluna obrigatória em tabela que já existe precisa de `server_default`, ou de três passos: nullable, preencher, `NOT NULL`. Só dispensa se nenhuma rota gravou na tabela.
 4. Com banco: `upgrade head`, `downgrade -1`, `upgrade head`. Sem banco: `uv run alembic upgrade head --sql`.
 5. `uv run alembic heads` mostra uma só. Apareceram duas: aponte o `down_revision` da sua para a outra.

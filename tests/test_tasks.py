@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 from httpx import AsyncClient
@@ -6,47 +6,351 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.modules import Task
-from app.modules.tasks.enums import TaskType
+NOT_FOUND = {"detail": "Registro não encontrado"}
 
 
-# tasks ainda não tem rota: o teste vai direto ao model
+async def my_id(client: AsyncClient, headers: dict) -> int:
+    return (await client.get("/users/me", headers=headers)).json()["id"]
+
+
+async def create(client: AsyncClient, headers: dict, path: str, **body) -> dict:
+    created = await client.post(path, headers=headers, json=body)
+    assert created.status_code == 201, created.text
+    return created.json()
+
+
+# o SQLite perde o fuso: só a resposta que acabou de gravar a data ainda tem o Z
+def reread(task: dict) -> dict:
+    return {**task, "due_at": task["due_at"].removesuffix("Z")}
+
+
+async def create_targets(client: AsyncClient, headers: dict, **fields) -> SimpleNamespace:
+    record = {"name": "Ana", **fields}
+    pipeline = await create(client, headers, "/pipelines", **record)
+    lead = await create(client, headers, "/leads", **record, pipeline_id=pipeline["id"])
+    contact = await create(client, headers, "/contacts", **record)
+    return SimpleNamespace(lead_id=lead["id"], contact_id=contact["id"])
+
+
+@pytest.fixture
+async def own(client: AsyncClient, admin_header: dict, user_header: dict) -> SimpleNamespace:
+    responsible = await my_id(client, user_header)
+    return await create_targets(client, admin_header, responsible_user_id=responsible)
+
+
+@pytest.fixture
+async def body(client: AsyncClient, user_header: dict, own: SimpleNamespace) -> dict:
+    return {
+        "lead_id": own.lead_id,
+        "responsible_user_id": await my_id(client, user_header),
+        "type": "call",
+        "text": "Ligar",
+        "due_at": "2026-12-31T15:00:00Z",
+    }
+
+
 @pytest.mark.asyncio
-async def test_task_targets_exactly_one_record(
-    db: Session, client: AsyncClient, admin_header: dict, test_company: dict
+async def test_crud(
+    client: AsyncClient,
+    admin_header: dict,
+    user_header: dict,
+    test_company: dict,
+    own: SimpleNamespace,
+    body: dict,
 ) -> None:
-    async def create(path: str, **body) -> int:
-        return (await client.post(path, headers=admin_header, json=body)).json()["id"]
+    task = await create(client, user_header, "/tasks", **body)
+    assert task == {
+        "id": task["id"],
+        "company_id": test_company["id"],
+        "contact_id": None,
+        **body,
+        "is_completed": False,
+        "result": None,
+    }
+    path = f"/tasks/{task['id']}"
 
-    me = (await client.get("/users/me", headers=admin_header)).json()
-    pipeline_id = await create("/pipelines", name="Vendas")
-    body = {"name": "Ana", "responsible_user_id": me["id"]}
-    lead_id = await create("/leads", **body, pipeline_id=pipeline_id)
-    contact_id = await create("/contacts", **body)
+    assert (await client.get("/tasks", headers=user_header)).json() == [reread(task)]
+    assert (await client.get(path, headers=user_header)).json() == reread(task)
 
-    for target, valid in (
-        ({"lead_id": lead_id}, True),
-        ({"contact_id": contact_id}, True),
-        ({}, False),
-        ({"lead_id": lead_id, "contact_id": contact_id}, False),
+    changes = {
+        "contact_id": own.contact_id,
+        "responsible_user_id": await my_id(client, admin_header),
+        "type": "follow_up",
+        "text": "Enviar proposta",
+        "due_at": "2027-01-05T12:00:00Z",
+        "is_completed": True,
+        "result": "Proposta enviada",
+    }
+    updated = await client.patch(path, headers=user_header, json=changes)
+    assert updated.status_code == 200
+    assert updated.json() == {**task, **changes, "lead_id": None}
+    assert (await client.get(path, headers=user_header)).json() == reread(updated.json())
+
+    assert (await client.delete(path, headers=user_header)).status_code == 204
+    assert (await client.get(path, headers=user_header)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_task_is_born_open_and_completing_does_not_ask_for_a_result(
+    client: AsyncClient, user_header: dict, body: dict
+) -> None:
+    task = await create(client, user_header, "/tasks", **body, is_completed=True, result="Feito")
+    assert (task["is_completed"], task["result"]) == (False, None)
+    path = f"/tasks/{task['id']}"
+    for changes, is_completed, result in (
+        ({"is_completed": True}, True, None),
+        ({"result": "Fechou"}, True, "Fechou"),
+        ({"is_completed": False}, False, "Fechou"),
+        ({"result": None}, False, None),
     ):
-        db.add(
-            Task(
-                company_id=test_company["id"],
-                responsible_user_id=me["id"],
-                type=TaskType.FOLLOW_UP,
-                text="Ligar",
-                due_at=datetime(2026, 12, 31, tzinfo=UTC),
-                is_completed=False,
-                result="",
-                **target,
-            )
-        )
-        if valid:
-            db.commit()
-        else:
-            with pytest.raises(IntegrityError, match="ck_tasks_target"):
-                db.commit()
-            db.rollback()
+        updated = await client.patch(path, headers=user_header, json=changes)
+        assert updated.status_code == 200, changes
+        expected = {**reread(task), "is_completed": is_completed, "result": result}
+        assert updated.json() == expected, changes
 
-    assert db.scalars(text("SELECT DISTINCT type FROM tasks")).all() == ["follow_up"]
+
+@pytest.mark.asyncio
+async def test_null_clears_only_the_result(
+    client: AsyncClient, user_header: dict, body: dict
+) -> None:
+    path = f"/tasks/{(await create(client, user_header, '/tasks', **body))['id']}"
+    done = {"is_completed": True, "result": "Fechou"}
+    before = (await client.patch(path, headers=user_header, json=done)).json()
+    updated = await client.patch(path, headers=user_header, json=dict.fromkeys(before))
+    assert updated.status_code == 200
+    assert updated.json() == {**before, "result": None}
+
+
+@pytest.mark.asyncio
+async def test_task_always_has_a_lead_or_a_contact(
+    client: AsyncClient, admin_header: dict, user_header: dict, own: SimpleNamespace, body: dict
+) -> None:
+    responsible = body["responsible_user_id"]
+    other = await create_targets(client, admin_header, responsible_user_id=responsible)
+    path = f"/tasks/{(await create(client, user_header, '/tasks', **body))['id']}"
+    for changes, target in (
+        ({"contact_id": own.contact_id}, (None, own.contact_id)),
+        ({"contact_id": None}, (None, own.contact_id)),
+        ({"lead_id": None, "contact_id": other.contact_id}, (None, other.contact_id)),
+        ({"lead_id": own.lead_id, "contact_id": None}, (own.lead_id, None)),
+        ({"lead_id": other.lead_id}, (other.lead_id, None)),
+        ({"lead_id": None, "contact_id": None}, (other.lead_id, None)),
+    ):
+        updated = await client.patch(path, headers=user_header, json=changes)
+        assert updated.status_code == 200, changes
+        assert (updated.json()["lead_id"], updated.json()["contact_id"]) == target, changes
+
+    both = {"lead_id": own.lead_id, "contact_id": own.contact_id}
+    for method, url, wrong in (
+        ("POST", "/tasks", both),
+        ("POST", "/tasks", {"lead_id": None}),
+        ("PATCH", path, both),
+    ):
+        refused = await client.request(method, url, headers=user_header, json={**body, **wrong})
+        assert refused.status_code == 422, (method, wrong)
+
+
+# a API recusa antes; o CHECK protege de quem grava por fora dela
+@pytest.mark.asyncio
+async def test_database_refuses_task_without_one_target(
+    client: AsyncClient, db: Session, user_header: dict, own: SimpleNamespace, body: dict
+) -> None:
+    await create(client, user_header, "/tasks", **{**body, "type": "follow_up"})
+    for change in ("lead_id = NULL", f"contact_id = {own.contact_id}"):
+        with pytest.raises(IntegrityError, match="ck_tasks_target"):
+            db.execute(text(f"UPDATE tasks SET {change}"))
+        db.rollback()
+    assert db.scalars(text("SELECT type FROM tasks")).all() == ["follow_up"]
+
+
+@pytest.mark.asyncio
+async def test_list_is_nearest_first_and_filters_add_up(
+    client: AsyncClient, admin_header: dict, user_header: dict, own: SimpleNamespace, body: dict
+) -> None:
+    admin_id = await my_id(client, admin_header)
+    contact = {"lead_id": None, "contact_id": own.contact_id}
+    a, b, c, late = [
+        (await create(client, user_header, "/tasks", **{**body, **fields}))["id"]
+        for fields in (
+            # são 2h do dia 1 em UTC: vence depois das duas seguintes
+            {"due_at": "2026-12-31T23:00:00-03:00"},
+            {"due_at": "2027-01-01T01:00:00Z", "responsible_user_id": admin_id},
+            {"due_at": "2027-01-01T01:00:00Z", **contact},
+            {"due_at": "2020-01-01T00:00:00Z", **contact, "responsible_user_id": admin_id},
+        )
+    ]
+    done = await client.patch(f"/tasks/{late}", headers=user_header, json={"is_completed": True})
+    assert done.status_code == 200
+    for query, expected in (
+        ("", [late, b, c, a]),
+        ("limit=2&offset=1", [b, c]),
+        (f"lead_id={own.lead_id}", [b, a]),
+        (f"contact_id={own.contact_id}", [late, c]),
+        (f"responsible_user_id={admin_id}", [late, b]),
+        ("is_completed=true", [late]),
+        ("is_completed=false", [b, c, a]),
+        (f"responsible_user_id={admin_id}&is_completed=false", [b]),
+        (f"lead_id={own.lead_id}&contact_id={own.contact_id}", []),
+    ):
+        listed = await client.get(f"/tasks?{query}", headers=user_header)
+        assert [row["id"] for row in listed.json()] == expected, query
+
+
+@pytest.mark.asyncio
+async def test_validation(client: AsyncClient, user_header: dict, body: dict) -> None:
+    path = f"/tasks/{(await create(client, user_header, '/tasks', **body))['id']}"
+    for changes in (
+        {"text": ""},
+        {"text": "   "},
+        {"text": "x" * 256},
+        {"type": "email"},
+        {"due_at": "2026-12-31T15:00:00"},
+        # em UTC é o ano 10000: o Postgres grava, mas depois nenhuma lista consegue ler
+        {"due_at": "9999-12-31T23:59:59-03:00"},
+    ):
+        created = await client.post("/tasks", headers=user_header, json={**body, **changes})
+        assert created.status_code == 422, changes
+        updated = await client.patch(path, headers=user_header, json=changes)
+        assert updated.status_code == 422, changes
+
+    for result in ("", "   ", "x" * 256):
+        refused = await client.patch(path, headers=user_header, json={"result": result})
+        assert refused.status_code == 422, result
+
+    for field in ("responsible_user_id", "type", "text", "due_at"):
+        missing = {k: v for k, v in body.items() if k != field}
+        refused = await client.post("/tasks", headers=user_header, json=missing)
+        assert refused.status_code == 422, field
+
+
+@pytest.fixture
+async def outside(client: AsyncClient, superadmin_header: dict, other_company: dict) -> dict:
+    company = {"company_id": other_company["id"]}
+    user = {"name": "Bia", "email": "bia@example.com", "password": "secret123", **company}
+    record = {
+        "responsible_user_id": (await create(client, superadmin_header, "/users", **user))["id"],
+        **company,
+    }
+    return {**record, **vars(await create_targets(client, superadmin_header, **record))}
+
+
+@pytest.mark.asyncio
+async def test_company_scope(
+    client: AsyncClient, superadmin_header: dict, user_header: dict, outside: dict, body: dict
+) -> None:
+    mine = await create(client, user_header, "/tasks", **body)
+    foreign_body = {**body, **outside, "contact_id": None}
+    foreign = await create(client, superadmin_header, "/tasks", **foreign_body)
+    path = f"/tasks/{foreign['id']}"
+
+    assert (await client.get("/tasks", headers=user_header)).json() == [reread(mine)]
+    # filtrar por id de outra empresa não mostra a tarefa nem conta que o id existe
+    filtered = await client.get(f"/tasks?lead_id={outside['lead_id']}", headers=user_header)
+    assert (filtered.status_code, filtered.json()) == (200, [])
+    for method, url, payload in (
+        ("GET", f"/tasks?company_id={outside['company_id']}", None),
+        ("POST", "/tasks", foreign_body),
+        ("GET", path, None),
+        ("PATCH", path, {"text": "x"}),
+        ("DELETE", path, None),
+    ):
+        response = await client.request(method, url, headers=user_header, json=payload)
+        assert response.status_code == 404, (method, url)
+        assert response.json() == NOT_FOUND, (method, url)
+
+    without_company = await client.post("/tasks", headers=superadmin_header, json=body)
+    assert without_company.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_ids_are_from_the_company_of_the_task(
+    client: AsyncClient,
+    superadmin_header: dict,
+    user_header: dict,
+    test_company: dict,
+    outside: dict,
+    body: dict,
+) -> None:
+    path = f"/tasks/{(await create(client, user_header, '/tasks', **body))['id']}"
+    body["company_id"] = test_company["id"]
+    # nem o superadmin, que alcança todas as empresas, passa de uma para a outra
+    for headers in (user_header, superadmin_header):
+        for changes in (
+            {"lead_id": outside["lead_id"]},
+            {"lead_id": None, "contact_id": outside["contact_id"]},
+            {"responsible_user_id": outside["responsible_user_id"]},
+        ):
+            for method, url in (("POST", "/tasks"), ("PATCH", path)):
+                payload = {**body, **changes}
+                refused = await client.request(method, url, headers=headers, json=payload)
+                assert refused.status_code == 404, (method, changes)
+                assert refused.json() == NOT_FOUND, (method, changes)
+
+
+@pytest.mark.asyncio
+async def test_deactivated_responsible_is_refused(
+    client: AsyncClient, superadmin_header: dict, admin_header: dict, user_header: dict, body: dict
+) -> None:
+    off = {"responsible_user_id": await my_id(client, admin_header)}
+    before = await create(client, user_header, "/tasks", **{**body, **off})
+    path = f"/tasks/{(await create(client, user_header, '/tasks', **body))['id']}"
+    await client.patch(
+        f"/users/{off['responsible_user_id']}", headers=superadmin_header, json={"is_active": False}
+    )
+    for method, url in (("POST", "/tasks"), ("PATCH", path)):
+        refused = await client.request(method, url, headers=user_header, json={**body, **off})
+        assert refused.status_code == 400, method
+        assert refused.json() == {"detail": "O responsável está desativado, escolha outro usuário"}
+
+    # a tarefa que já era dele continua com ele e pode ser concluída
+    done = await client.patch(
+        f"/tasks/{before['id']}", headers=user_header, json={"is_completed": True}
+    )
+    assert done.json() == {**reread(before), "is_completed": True}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("table", ["leads", "contacts", "users"])
+async def test_related_record_deleted_by_another_request(
+    client: AsyncClient,
+    admin_header: dict,
+    user_header: dict,
+    body: dict,
+    monkeypatch: pytest.MonkeyPatch,
+    table: str,
+) -> None:
+    path = f"/tasks/{(await create(client, user_header, '/tasks', **body))['id']}"
+    responsible = body["responsible_user_id"]
+    other = await create_targets(client, admin_header, responsible_user_id=responsible)
+    admin_id = await my_id(client, admin_header)
+    target, changes = {
+        "leads": (other.lead_id, {"lead_id": other.lead_id}),
+        "contacts": (other.contact_id, {"lead_id": None, "contact_id": other.contact_id}),
+        "users": (admin_id, {"responsible_user_id": admin_id}),
+    }[table]
+    commit = Session.commit
+
+    def commit_with_rival(db: Session) -> None:
+        # texto puro: a Session não fica sabendo, como se fosse outro pedido
+        assert db.execute(text(f"DELETE FROM {table} WHERE id = {target}")).rowcount == 1
+        commit(db)
+
+    monkeypatch.setattr(Session, "commit", commit_with_rival)
+    for method, url in (("POST", "/tasks"), ("PATCH", path)):
+        refused = await client.request(method, url, headers=user_header, json={**body, **changes})
+        assert refused.status_code == 409, method
+        assert refused.json() == {
+            "detail": "Não foi possível salvar a tarefa, recarregue a página e tente de novo"
+        }
+
+
+@pytest.mark.asyncio
+async def test_requires_login(client: AsyncClient, body: dict) -> None:
+    for method, url in (
+        ("GET", "/tasks"),
+        ("POST", "/tasks"),
+        ("GET", "/tasks/1"),
+        ("PATCH", "/tasks/1"),
+        ("DELETE", "/tasks/1"),
+    ):
+        assert (await client.request(method, url, json=body)).status_code == 401, (method, url)

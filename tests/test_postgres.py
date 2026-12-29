@@ -211,6 +211,35 @@ async def test_lead_moved_while_its_pipeline_is_deleted(
         assert (moved.status_code, deleted.status_code) == (200, 409)
 
 
+@pytest.mark.asyncio
+async def test_task_moved_by_two_requests_at_the_same_time(
+    client: AsyncClient, admin_header: dict
+) -> None:
+    async def create(path: str, **body) -> dict:
+        return (await client.post(path, headers=admin_header, json=body)).json()
+
+    lead, stages = await create_lead(client, admin_header)
+    record = {"name": "Ana", "responsible_user_id": lead["responsible_user_id"]}
+    other = await create("/leads", **record, stage_id=stages[0])
+    contact = await create("/contacts", **record)
+    body = {"type": "call", "text": "Ligar", "due_at": "2026-12-31T12:00:00-03:00"}
+    task = await create("/tasks", **record, **body, lead_id=lead["id"])
+    path = f"/tasks/{task['id']}"
+    # o fuso também: o SQLite não prova que a data volta igual à que o POST respondeu
+    assert (await client.get(path, headers=admin_header)).json() == task
+
+    moves = ({"lead_id": other["id"]}, {"contact_id": contact["id"]})
+    for _ in range(20):
+        await client.patch(path, headers=admin_header, json={"lead_id": lead["id"]})
+        answers = await asyncio.gather(
+            *(client.patch(path, headers=admin_header, json=move) for move in moves)
+        )
+        # sem trava, os dois alvos ficavam preenchidos, e o CHECK recusava um dos pedidos (409)
+        assert [r.status_code for r in answers] == [200, 200]
+        saved = (await client.get(path, headers=admin_header)).json()
+        assert saved in [{**task, "lead_id": None, **move} for move in moves]
+
+
 def test_lead_checks_the_pipeline_before_the_stage(migrated: Engine) -> None:
     query = """
         SELECT conname FROM pg_constraint

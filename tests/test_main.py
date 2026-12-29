@@ -116,6 +116,7 @@ async def test_invalid_body_is_422_and_is_not_echoed(
         "pipelines",
         "pipeline_stages",
         "leads",
+        "tasks",
     ],
 )
 async def test_create_while_another_request_deletes(
@@ -132,6 +133,9 @@ async def test_create_while_another_request_deletes(
         headers=superadmin_header,
         json={"company_id": test_company["id"], "name": "Vendas"},
     )
+    contact = await client.post(
+        "/contacts", headers=user_header, json={"name": "Ana", "responsible_user_id": me["id"]}
+    )
     # um body só para todos: cada rota ignora o campo que não é dela
     body = {
         "company_id": test_company["id"],
@@ -141,12 +145,17 @@ async def test_create_while_another_request_deletes(
         "color": "#ff0000",
         "responsible_user_id": me["id"],
         "pipeline_id": pipeline.json()["id"],
+        "contact_id": contact.json()["id"],
+        "type": "call",
+        "text": "Nova",
+        "due_at": "2026-12-31T15:00:00Z",
     }
+    column = "text" if table == "tasks" else "name"
     commit = Session.commit
 
     def commit_with_rival(db: Session) -> None:
         commit(db)
-        db.execute(text(f"DELETE FROM {table} WHERE name = 'Nova'"))
+        db.execute(text(f"DELETE FROM {table} WHERE {column} = 'Nova'"))
 
     monkeypatch.setattr(Session, "commit", commit_with_rival)
     created = await client.post(f"/{table}", headers=superadmin_header, json=body)
@@ -154,7 +163,7 @@ async def test_create_while_another_request_deletes(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("table", ["users", "companies", "leads"])
+@pytest.mark.parametrize("table", ["users", "companies", "leads", "tasks"])
 @pytest.mark.parametrize(("deleted_first", "status"), [(True, 404), (False, 200)])
 async def test_update_while_another_request_deletes(
     client: AsyncClient,
@@ -171,9 +180,13 @@ async def test_update_while_another_request_deletes(
     if table != "companies":
         body = {"name": "Ana", "company_id": target}
         target = await create("/users", **body, email="ana@example.com", password="secret123")
-    if table == "leads":
+    if table in ("leads", "tasks"):
+        body["responsible_user_id"] = target
         pipeline_id = await create("/pipelines", **body)
-        target = await create("/leads", **body, pipeline_id=pipeline_id, responsible_user_id=target)
+        target = await create("/leads", **body, pipeline_id=pipeline_id)
+    if table == "tasks":
+        task = {"type": "call", "text": "Ligar", "due_at": "2026-12-31T15:00:00Z"}
+        target = await create("/tasks", **body, **task, lead_id=target)
 
     commit = Session.commit
 
@@ -188,6 +201,6 @@ async def test_update_while_another_request_deletes(
 
     monkeypatch.setattr(Session, "commit", commit_with_rival)
     updated = await client.patch(
-        f"/{table}/{target}", headers=superadmin_header, json={"name": "Outro"}
+        f"/{table}/{target}", headers=superadmin_header, json={"name": "Outro", "text": "Outro"}
     )
     assert updated.status_code == status, updated.text

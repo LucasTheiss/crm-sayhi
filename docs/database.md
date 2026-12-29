@@ -153,7 +153,7 @@ erDiagram
         string text
         datetime due_at
         bool is_completed
-        string result
+        string result "nullable"
     }
     HISTORY {
         int id PK
@@ -178,7 +178,8 @@ erDiagram
 - **Funil:** nasce com as etapas `Novo` (`open`), `Ganho` (`won`) e `Perdido` (`lost`). Tem sempre exatamente 1 `won`, 1 `lost` e ao menos 1 `open`; a primeira `open` na ordem é a de entrada. `leads.stage_id` deve pertencer a `leads.pipeline_id` (validado na aplicação).
 - **Funil fixado:** `is_pinned` põe o funil no topo da lista, para a empresa inteira. Pode haver vários; a ordem é fixados primeiro, depois `sort`.
 - **Perda:** lead em etapa `lost` exige `loss_reason_id`; entrar em `won`/`lost` preenche `closed_at`, e trocar entre os dois grava data nova. Reabrir limpa `closed_at` e `loss_reason_id`.
-- **Lead × Contato:** N:1. Uma pessoa pode ter vários negócios; cada negócio tem uma pessoa.
+- **Lead × Contato:** N:1. Uma pessoa pode ter vários negócios; cada negócio tem no máximo uma pessoa.
+- **Tarefa:** nasce aberta, sem `result`, e concluir não exige escrever um. Pode passar para outro lead ou contato.
 - **Campos personalizados:** definição em `custom_fields`; valor em `leads.custom_fields` / `contacts.custom_fields` (jsonb, chave = `code`), índice GIN.
 - **Exclusive arc** (`history`, `tasks`, `taggings`): FKs opcionais `lead_id` / `contact_id`, exatamente uma preenchida. Para ligar a um novo tipo de entidade, adiciona-se uma coluna FK e ajusta-se o CHECK.
 

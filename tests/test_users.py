@@ -10,8 +10,7 @@ from app.core import rate_limit
 from app.core.auth import access_token
 from app.core.config import settings
 from app.main import app
-from app.modules import Task, User, UserToken
-from app.modules.tasks.enums import TaskType
+from app.modules import User, UserToken
 from app.modules.users.enums import TokenType
 from app.modules.users.service import issue_token
 
@@ -528,25 +527,20 @@ async def test_delete_authorizations(
 
 @pytest.mark.asyncio
 async def test_delete_user_with_tasks(
-    client: AsyncClient, db: Session, superadmin_header: dict, admin_header: dict, user_header: dict
+    client: AsyncClient, superadmin_header: dict, admin_header: dict, user_header: dict
 ) -> None:
     user = await get_me(client, user_header)
     # contato de outro responsável: só a tarefa impede a exclusão
     body = {"name": "Ana", "responsible_user_id": (await get_me(client, admin_header))["id"]}
     contact = (await client.post("/contacts", headers=admin_header, json=body)).json()
-    db.add(
-        Task(
-            company_id=user["company_id"],
-            contact_id=contact["id"],
-            responsible_user_id=user["id"],
-            type=TaskType.CALL,
-            text="Ligar",
-            due_at=datetime(2026, 12, 31, tzinfo=UTC),
-            is_completed=False,
-            result="",
-        )
-    )
-    db.commit()
+    task = {
+        "contact_id": contact["id"],
+        "responsible_user_id": user["id"],
+        "type": "call",
+        "text": "Ligar",
+        "due_at": "2026-12-31T15:00:00Z",
+    }
+    assert (await client.post("/tasks", headers=admin_header, json=task)).status_code == 201
 
     deleted = await client.delete(f"/users/{user['id']}", headers=superadmin_header)
     assert deleted.status_code == 409

@@ -1,12 +1,9 @@
-from datetime import UTC, datetime
-
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.modules import Contact, Task
-from app.modules.tasks.enums import TaskType
+from app.modules import Contact
 
 
 async def my_id(client: AsyncClient, headers: dict) -> int:
@@ -269,35 +266,25 @@ async def test_responsible_deleted_by_another_request(
 
 @pytest.mark.asyncio
 async def test_delete_with_dependents(
-    client: AsyncClient,
-    db: Session,
-    superadmin_header: dict,
-    user_header: dict,
-    test_company: dict,
-    body: dict,
+    client: AsyncClient, superadmin_header: dict, user_header: dict, body: dict
 ) -> None:
     contact = await create_contact(client, user_header, body)
     responsible = body["responsible_user_id"]
     in_use = await client.delete(f"/users/{responsible}", headers=superadmin_header)
     assert in_use.status_code == 409
 
-    db.add(
-        Task(
-            company_id=test_company["id"],
-            contact_id=contact["id"],
-            responsible_user_id=responsible,
-            type=TaskType.CALL,
-            text="Ligar",
-            due_at=datetime(2026, 12, 31, tzinfo=UTC),
-            is_completed=False,
-            result="",
-        )
-    )
-    db.commit()
+    task = {
+        "contact_id": contact["id"],
+        "responsible_user_id": responsible,
+        "type": "call",
+        "text": "Ligar",
+        "due_at": "2026-12-31T15:00:00Z",
+    }
+    assert (await client.post("/tasks", headers=user_header, json=task)).status_code == 201
     # as tarefas do contato vão junto
     deleted = await client.delete(f"/contacts/{contact['id']}", headers=user_header)
     assert deleted.status_code == 204
-    assert db.scalars(select(Task)).all() == []
+    assert (await client.get("/tasks", headers=user_header)).json() == []
 
 
 @pytest.mark.asyncio

@@ -6,8 +6,7 @@ from httpx import AsyncClient
 from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
-from app.modules import Lead, Task
-from app.modules.tasks.enums import TaskType
+from app.modules import Lead
 
 NOT_FOUND = {"detail": "Registro não encontrado"}
 
@@ -511,26 +510,19 @@ async def test_what_a_lead_uses_is_not_deleted(
 
 
 @pytest.mark.asyncio
-async def test_delete_takes_the_tasks(
-    client: AsyncClient, db: Session, user_header: dict, test_company: dict, body: dict
-) -> None:
+async def test_delete_takes_the_tasks(client: AsyncClient, user_header: dict, body: dict) -> None:
     lead = await create(client, user_header, "/leads", **body)
-    db.add(
-        Task(
-            company_id=test_company["id"],
-            lead_id=lead["id"],
-            responsible_user_id=body["responsible_user_id"],
-            type=TaskType.CALL,
-            text="Ligar",
-            due_at=datetime(2026, 12, 31, tzinfo=UTC),
-            is_completed=False,
-            result="",
-        )
-    )
-    db.commit()
+    task = {
+        "lead_id": lead["id"],
+        "responsible_user_id": body["responsible_user_id"],
+        "type": "call",
+        "text": "Ligar",
+        "due_at": "2026-12-31T15:00:00Z",
+    }
+    await create(client, user_header, "/tasks", **task)
     deleted = await client.delete(f"/leads/{lead['id']}", headers=user_header)
     assert deleted.status_code == 204
-    assert db.scalars(select(Task)).all() == []
+    assert (await client.get("/tasks", headers=user_header)).json() == []
 
 
 @pytest.mark.asyncio

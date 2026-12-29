@@ -4,10 +4,6 @@
 
 - A FK de `users.company_id` foi criada sem nome em `f496830961fe`, e o downgrade dessa migration quebra. Só se resolve editando ela (`drop_constraint("users_company_id_fkey", ...)`), e a regra proíbe editar migration que está na `main`: falta o dono do projeto liberar a exceção.
 
-## tasks
-
-- Ao criar as rotas de `tasks`, criar os índices junto. A tabela nasceu sem os de `docs/database.md` (um por lead, um por contato) e sem um que comece por `company_id`. Sem eles, listar varre as tarefas de todas as empresas, e excluir um contato também. Hoje nenhuma rota grava nela.
-
 ## taggings
 
 - Quando `taggings` existir: testar que excluir uma tag em uso dá 409.

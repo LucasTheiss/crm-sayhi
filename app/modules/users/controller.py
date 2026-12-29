@@ -233,7 +233,7 @@ def update_user(
     if user.company_id is None and changes.get("role") == "user":
         # sem empresa, o usuário comum passaria no filtro dos superadmins
         raise HTTPException(
-            status_code=400, detail="Superadmin não pode virar usuário comum, exclua a conta"
+            status_code=400, detail="Superadmin não pode virar usuário comum, desative a conta"
         )
     if "password" in changes and current.id == user.id:
         confirm_current_password(user, body.current_password)

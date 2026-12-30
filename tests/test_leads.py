@@ -465,8 +465,9 @@ async def test_ids_are_from_the_company_of_the_lead(
 async def test_deactivated_responsible_is_refused(
     client: AsyncClient, superadmin_header: dict, admin_header: dict, user_header: dict, body: dict
 ) -> None:
-    path = f"/leads/{(await create(client, user_header, '/leads', **body))['id']}"
     off = {"responsible_user_id": await my_id(client, admin_header)}
+    before = await create(client, user_header, "/leads", **{**body, **off})
+    path = f"/leads/{(await create(client, user_header, '/leads', **body))['id']}"
     await client.patch(
         f"/users/{off['responsible_user_id']}", headers=superadmin_header, json={"is_active": False}
     )
@@ -474,6 +475,14 @@ async def test_deactivated_responsible_is_refused(
         refused = await client.request(method, url, headers=user_header, json={**body, **off})
         assert refused.status_code == 400, method
         assert refused.json() == {"detail": "O responsável está desativado, escolha outro usuário"}
+
+    # o lead que já era dele continua com ele e pode ser editado
+    renamed = await client.patch(
+        f"/leads/{before['id']}", headers=user_header, json={"name": "Loja"}
+    )
+    assert renamed.status_code == 200
+    after = renamed.json()
+    assert after == {**before, "name": "Loja", "updated_at": after["updated_at"]}
 
 
 @pytest.mark.asyncio

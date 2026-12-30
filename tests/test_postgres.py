@@ -290,8 +290,11 @@ async def test_lead_moved_while_its_pipeline_is_deleted(
             ),
             client.delete(f"/pipelines/{lead['pipeline_id']}", headers=admin_header),
         )
-        # com FOR UPDATE no lead, os dois esperavam um pelo outro e um deles dava 500
         assert (moved.status_code, deleted.status_code) == (200, 409)
+        # com FOR UPDATE no lead, um esperava o outro, e deadlock também é 409
+        assert deleted.json() == {
+            "detail": "Funil em uso, mova os negócios para outro funil antes de excluir"
+        }
 
 
 @pytest.mark.asyncio
@@ -589,6 +592,8 @@ async def test_comment_while_the_lead_is_deleted(
             client.delete(f"/leads/{body['lead_id']}", headers=admin_header),
         )
         assert commented.status_code in (201, 404, 409), commented.text
+        if commented.status_code == 409:  # deadlock também é 409, com outro texto
+            assert commented.json() == refused.json()
         assert deleted.status_code == 204, deleted.text
 
 

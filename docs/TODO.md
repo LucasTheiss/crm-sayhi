@@ -1,20 +1,5 @@
 # TODO
 
-## backend: auditoria de 2026-12-30
-
-Nas correções, o teste falha antes e passa depois. Nos testes que faltam, o código está certo: quebre de propósito, veja o teste acusar e desfaça.
-
-- **Testes que faltam.** Hoje a suíte passa mesmo com cada um destes defeitos:
-  - Excluir um funil grava no histórico as etapas de outra empresa (`read_cascaded_stages`). É o mais grave.
-  - Pedir um link de e-mail derruba o link pendente do outro tipo (`revoke_tokens`).
-  - Qualquer edição de um usuário derruba os links pendentes dele (`update_user`).
-  - Superadmin que informa uma empresa inexistente recebe 409, e não 404 (`resolve_company_id`).
-  - Etapa nova ganha a posição contada em todos os funis (`create_pipeline_stage`).
-  - Lead de responsável desativado deixa de ser editável (`_assert_references`, em leads).
-  - O login dura outra coisa que não 12 horas, ou o link, outra que não 1 hora.
-  - Senha de exatos 8 caracteres é recusada.
-- `test_lead_moved_while_its_pipeline_is_deleted` não prova mais a falta de deadlock: confere só o 409, e deadlock também responde 409.
-
 ## antes do primeiro deploy
 
 - Enviar um e-mail de verdade: o SMTP só foi testado com servidor simulado (`tests/test_email.py`).

@@ -89,8 +89,9 @@ async def test_company_scope(
         response = await client.request(method, url, headers=admin_header, json=body)
         assert response.status_code == 404, (method, url)
 
-    without_company = await client.post("/tags", headers=superadmin_header, json=TAG)
-    assert without_company.status_code == 400
+    for company, status in (({}, 400), ({"company_id": 999}, 404)):
+        refused = await client.post("/tags", headers=superadmin_header, json={**TAG, **company})
+        assert refused.status_code == status, company
 
 
 @pytest.mark.asyncio

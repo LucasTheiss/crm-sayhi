@@ -350,9 +350,15 @@ async def test_configuration(
 
 @pytest.mark.asyncio
 async def test_pipeline_is_recorded_with_its_stages(
-    client: AsyncClient, admin_header: dict, admin: dict
+    client: AsyncClient,
+    superadmin_header: dict,
+    admin_header: dict,
+    admin: dict,
+    outside: SimpleNamespace,
 ) -> None:
     before = await history(client, admin_header, "/company")
+    other_company = f"/company?company_id={outside.company_id}"
+    untouched = await history(client, superadmin_header, other_company)
     pipeline = await create(client, admin_header, "/pipelines", name="Vendas")
     stages = await get_stages(client, admin_header, pipeline)
     deleted = await client.delete(f"/pipelines/{pipeline['id']}", headers=admin_header)
@@ -373,6 +379,7 @@ async def test_pipeline_is_recorded_with_its_stages(
         *(line(admin, "created", {}, values, record=record) for record, values in events),
         *(line(admin, "deleted", values, {}, record=record) for record, values in events),
     ]
+    assert await history(client, superadmin_header, other_company) == untouched
 
 
 @pytest.mark.asyncio

@@ -31,6 +31,8 @@ async def pipeline_id(client: AsyncClient, admin_header: dict) -> int:
 
 @pytest.mark.asyncio
 async def test_crud(client: AsyncClient, admin_header: dict, pipeline_id: int) -> None:
+    # a posição é contada no próprio funil: outro com mais etapas não muda a conta
+    await create_stage(client, admin_header, await create_pipeline(client, admin_header))
     new, won, lost = await list_stages(client, admin_header, pipeline_id)
     stage = await create_stage(client, admin_header, pipeline_id)
     assert stage == {

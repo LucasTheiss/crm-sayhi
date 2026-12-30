@@ -160,7 +160,10 @@ async def test_create_lists_and_hides_password(
 async def test_field_validation(
     client: AsyncClient, superadmin_header: dict, test_company: dict
 ) -> None:
-    user = await create_user(client, superadmin_header, name=" Ana ", company_id=test_company["id"])
+    shortest = {"password": "x" * 8}
+    user = await create_user(
+        client, superadmin_header, name=" Ana ", company_id=test_company["id"], **shortest
+    )
     assert user["name"] == "Ana"
 
     payload = {
@@ -188,8 +191,9 @@ async def test_field_validation(
         assert updated.status_code == 422, changes
 
     nulls = dict.fromkeys(("name", "email", "password", "role", "is_active"))
-    kept = await client.patch(f"/users/{user['id']}", headers=superadmin_header, json=nulls)
-    assert (kept.status_code, kept.json()) == (200, user)
+    for changes in (nulls, shortest):
+        kept = await client.patch(f"/users/{user['id']}", headers=superadmin_header, json=changes)
+        assert (kept.status_code, kept.json()) == (200, user), changes
 
     # espaço faz parte da senha
     await create_user(client, superadmin_header, **{**payload, "password": " secret123 "})
@@ -603,14 +607,27 @@ async def test_reset_password(
     assert token not in (saved.token_hash, saved.new_email)
 
     # senha curta não gasta o token
-    assert (await reset(client, token, "curta")).status_code == 422
-    assert (await reset(client, token)).status_code == 204
+    assert (await reset(client, token, "x" * 7)).status_code == 422
+    assert (await reset(client, token, "x" * 8)).status_code == 204
     again = await reset(client, token, "outra12345")
     assert (again.status_code, again.json()) == (400, INVALID_LINK)
 
     assert (await client.get("/users/me", headers=user_header)).status_code == 401
     assert (await login(client, "user@example.com", "secret123")).status_code == 401
-    assert (await login(client, "user@example.com", "nova12345")).status_code == 200
+    assert (await login(client, "user@example.com", "x" * 8)).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_login_lasts_12_hours_and_a_link_1_hour(
+    client: AsyncClient, db: Session, superadmin_header: dict, outbox: list
+) -> None:
+    session = superadmin_header["Authorization"].removeprefix("Bearer ")
+    exp = jwt.decode(session, options={"verify_signature": False})["exp"]
+    await forgot(client, "teste@gmail.com")
+    link = db.scalars(select(UserToken)).one()
+    for expires_at, hours in ((datetime.fromtimestamp(exp, UTC), 12), (link.expires_at, 1)):
+        left = expires_at - datetime.now(UTC)
+        assert timedelta(hours=hours, minutes=-1) < left <= timedelta(hours=hours), hours
 
 
 @pytest.mark.asyncio
@@ -759,6 +776,21 @@ async def test_changes_revoke_pending_tokens(
     )
     assert changed.status_code == 200
     assert (await reset(client, outbox[-1][1])).status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_other_changes_keep_the_pending_link(
+    client: AsyncClient, admin_header: dict, user_header: dict, outbox: list
+) -> None:
+    user = await get_me(client, user_header)
+    await forgot(client)
+    await request_change(client, user_header)
+    renamed = await client.patch(
+        f"/users/{user['id']}", headers=admin_header, json={"name": "vendedor"}
+    )
+    assert renamed.status_code == 200
+    [(_, reset_link), _] = outbox
+    assert (await reset(client, reset_link)).status_code == 204
 
 
 @pytest.mark.asyncio

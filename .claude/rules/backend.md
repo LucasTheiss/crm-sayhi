@@ -43,8 +43,9 @@ Use os helpers de `app/core/shared_db.py`; não escreva `select` com filtro de e
 - `XCreate`, `XUpdate`, `XView`. A `View` lista só o que pode sair.
 - Limite igual ao da coluna: `String(100)` pede `max_length=100`.
 - Nome é `Name`, de `app/core/types.py`: tira os espaços das pontas e recusa vazio. E-mail é `Email`, do mesmo arquivo: grava em minúscula. Cor é `str` com `Field(pattern=HEX_COLOR)`, também de lá.
+- Campo opcional do body leva `NullIfBlank`, de `app/core/types.py`: `Annotated[int | None, NullIfBlank] = None`. Vazio vira `null`, porque formulário e n8n mandam `""` no que não foi preenchido. Fica sem ele onde `null` não quer dizer "sem valor", e ali `""` é 422: coluna obrigatória no `XUpdate` (`null` mantém o que está), `company_id` e `id` de opção.
 - Data e hora no body é `DueAt`, de `app/modules/tasks/view.py`: `AwareDatetime` sozinho aceita número e data que depois não dá para ler. O segundo módulo que precisar dele o leva para `app/core/types.py`.
-- Lead ou contato, exatamente um: herde de `LeadOrContact`, de `app/core/types.py`. Em filtro de lista, `Annotated[LeadOrContact, Query()]`.
+- Lead ou contato, exatamente um: herde de `LeadOrContact`, de `app/core/types.py`. Em filtro de lista, `Annotated[LeadOrContactFilter, Query()]`, que recusa id vazio.
 - PATCH: `null` em coluna obrigatória mantém o valor; em coluna nullable, limpa.
 
 ## Erros

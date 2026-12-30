@@ -1,3 +1,4 @@
+import json
 from collections.abc import AsyncIterator
 
 import pytest
@@ -126,16 +127,17 @@ async def test_public_routes_ignore_the_cookie(client: AsyncClient, admin_header
     ):
         assert (await client.post(path, headers=headers, json=body)).status_code == status, path
 
-    # sem se declarar JSON, o pedido de outro site sai sem o navegador perguntar antes: se o login
-    # aceitasse, esse site poria a vítima na conta dele
-    for content_type in ({}, {"Content-Type": "text/plain"}):
-        forged = await client.post(
-            "/users/login",
-            headers=content_type,
-            content=b'{"email": "admin@example.com", "password": "secret123"}',
-        )
-        assert forged.status_code == 422, content_type
-        assert "set-cookie" not in forged.headers, content_type
+
+# sem se declarar JSON, o pedido de outro site sai sem o navegador perguntar antes: se o login
+# aceitasse, esse site poria a vítima na conta dele
+@pytest.mark.asyncio
+async def test_login_refuses_a_body_not_declared_as_json(
+    client: AsyncClient, admin_header: dict
+) -> None:
+    for headers in ({}, {"Content-Type": "text/plain"}):
+        forged = await client.post("/users/login", headers=headers, content=json.dumps(LOGIN))
+        assert forged.status_code == 422, headers
+        assert "set-cookie" not in forged.headers, headers
 
 
 @pytest.mark.asyncio

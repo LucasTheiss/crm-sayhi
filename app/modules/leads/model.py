@@ -2,11 +2,12 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Index, Numeric, String, func
+from sqlalchemy import DateTime, ForeignKey, Index, Numeric, String, column, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
+from app.core.search import fold
 
 
 class Lead(Base):
@@ -19,6 +20,12 @@ class Lead(Base):
         Index("ix_leads_stage_id_company_id_id", "stage_id", "company_id", "id"),
         Index("ix_leads_contact_id_company_id_id", "contact_id", "company_id", "id"),
         Index("ix_leads_custom_fields", "custom_fields", postgresql_using="gin"),
+        Index(
+            "ix_leads_search",
+            fold(column("name")).label("name"),
+            postgresql_using="gin",
+            postgresql_ops={"name": "gin_trgm_ops"},
+        ).ddl_if(dialect="postgresql"),  # o SQLite dos testes não tem essas funções
     )
     # o UPDATE já devolve updated_at: reler depois do commit daria 500 se excluíssem a linha
     __mapper_args__ = {"eager_defaults": True}

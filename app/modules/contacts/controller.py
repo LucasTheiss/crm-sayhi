@@ -14,7 +14,9 @@ from app.core.shared_db import (
     list_company_scoped,
     resolve_company_id,
 )
+from app.core.types import Search
 from app.modules.contacts.model import Contact
+from app.modules.contacts.service import search_contacts
 from app.modules.contacts.view import ContactCreate, ContactUpdate, ContactView
 from app.modules.custom_fields.service import get_with_new_values, new_values
 from app.modules.users.model import User
@@ -49,8 +51,11 @@ def list_contacts(
     current: Annotated[User, Depends(get_current_user)],
     page: Annotated[Page, Depends()],
     company_id: int | None = None,
+    search: Search = "",
 ) -> list[Contact]:
-    return list_company_scoped(db, current, Contact, page, company_id, Contact.id.desc())
+    return list_company_scoped(
+        db, current, Contact, page, company_id, Contact.id.desc(), search=search_contacts(search)
+    )
 
 
 @controller.get("/{contact_id}", response_model=ContactView)

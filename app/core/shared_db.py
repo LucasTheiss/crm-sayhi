@@ -1,8 +1,9 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any, Protocol, runtime_checkable
 
 from fastapi import HTTPException, Query
-from sqlalchemy import SQLColumnExpression, func, inspect, select
+from sqlalchemy import ColumnElement, SQLColumnExpression, func, inspect, select, union
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
@@ -76,6 +77,7 @@ def list_company_scoped[T: Base](
     page: Page,
     company_id: int | None = None,
     *order_by: SQLColumnExpression[Any],  # o id vem sempre por último, para desempatar
+    search: Sequence[ColumnElement[bool]] = (),  # basta passar numa das condições
     **filters: Any,  # stage_id=1; None não filtra
 ) -> list[T]:
     assert_company_scoped(model)
@@ -88,8 +90,14 @@ def list_company_scoped[T: Base](
     elif company_id is not None:
         query = query.where(column == company_id)
     query = query.filter_by(**{k: v for k, v in filters.items() if v is not None})
-    query = query.order_by(*order_by, *inspect(model).primary_key)
-    return list(db.scalars(query.limit(page.limit).offset(page.offset)))
+    order = (*order_by, *inspect(model).primary_key)
+    if search:
+        # uma consulta por condição, cada uma com o seu índice: num OR entre duas tabelas, nenhum
+        target = getattr(model, "id")
+        found = query.with_only_columns(target).order_by(*order).limit(page.offset + page.limit)
+        query = select(model).where(target.in_(union(*(found.where(c) for c in search))))
+    query = query.order_by(*order).limit(page.limit).offset(page.offset)
+    return list(db.scalars(query))
 
 
 # `scope` são as colunas que separam uma lista da outra: company_id=1, pipeline_id=1

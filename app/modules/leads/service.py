@@ -1,10 +1,12 @@
 from datetime import UTC, datetime
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, and_, exists, select
 from sqlalchemy.orm import Session
 
+from app.core.search import has, has_all, split_words
 from app.core.shared_db import assert_same_company, get_or_404
+from app.modules.contacts.model import Contact
 from app.modules.leads.model import Lead
 from app.modules.pipeline_stages.enums import StageType
 from app.modules.pipeline_stages.model import PipelineStage
@@ -52,3 +54,23 @@ def set_stage(db: Session, lead: Lead, stage: PipelineStage, loss_reason_id: int
         lead.closed_at = None if stage.type == StageType.OPEN else datetime.now(UTC)
     lead.pipeline_id = stage.pipeline_id
     lead.stage_id = stage.id
+
+
+# uma condição para cada nome que pode ter a palavra mais longa
+def search_leads(search: str) -> list[ColumnElement[bool]]:
+    words = split_words(search)
+    if not words:
+        return []
+    contact_name = select(Contact.name).where(Contact.id == Lead.contact_id).scalar_subquery()
+    # o índice acha 3 letras seguidas: com menos, o Postgres leria os leads de todas as empresas
+    if len(words[0]) < 3:
+        return [has_all(words, Lead.name, contact_name)]
+    return [
+        and_(has(Lead.name, words[0]), has_all(words[1:], Lead.name, contact_name)),
+        exists().where(
+            Contact.id == Lead.contact_id,
+            Contact.company_id == Lead.company_id,  # já é: escrito, o Postgres lê menos contatos
+            has(Contact.name, words[0]),
+            has_all(words[1:], Lead.name, Contact.name),
+        ),
+    ]

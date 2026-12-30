@@ -822,3 +822,166 @@ async def test_lead_without_the_value_does_not_wait_for_the_cleanup(
         request = client.request(method, path, headers=admin_header, json=body)
         answer = await asyncio.wait_for(request, timeout=10)
         assert answer.status_code in (200, 201), (method, body)
+
+
+async def create(client: AsyncClient, headers: dict, path: str, **body) -> dict:
+    created = await client.post(path, headers=headers, json=body)
+    assert created.status_code == 201, created.text
+    return created.json()
+
+
+async def found(client: AsyncClient, headers: dict, path: str, **params) -> list[str]:
+    listed = await client.get(path, headers=headers, params=params)
+    assert listed.status_code == 200, params
+    return [row["name"] for row in listed.json()]
+
+
+@pytest.mark.asyncio
+async def test_search_contacts(client: AsyncClient, admin_header: dict) -> None:
+    me = (await client.get("/users/me", headers=admin_header)).json()["id"]
+    joao, ana, loja = "João da Silva", "Ana Souza", "Loja 24 Horas"
+    percent, plain = r"50% a_b \ ", "500 axb /"
+    for contact in (
+        {"name": joao, "phone": "+55 11 99999-1234"},
+        {"name": ana, "phone": "(11) 99999-1234", "email": "ana.silva@empresa.com"},
+        {"name": loja, "phone": "(21) 3333-4444"},
+        {"name": percent},
+        {"name": plain},
+    ):
+        await create(client, admin_header, "/contacts", responsible_user_id=me, **contact)
+    percent = percent.strip()
+    everyone = [plain, percent, loja, ana, joao]
+
+    for search, expected in (
+        *((blank, everyone) for blank in ("", "  ")),
+        # no Mac, o acento pode vir separado da letra
+        *((name, [joao]) for name in ("joao", "JOÃO", "Joa\u0303o", "joão silva", "silva jo")),
+        ("silva", [ana, joao]),
+        ("silva souza", [ana]),
+        ("joao souza", []),
+        ("silva@emp", [ana]),
+        *(
+            (phone, [ana, joao])
+            for phone in (
+                "99999-1234",
+                "(11) 99999 1234",
+                "11999991234",
+                "+55 11 99999-1234",
+                "5511999991234",
+                "\u202d+55 11 99999-1234\u202c",
+            )
+        ),
+        ("+55 21 3333-4444", [loja]),
+        ("21999991234", []),
+        ("55999991234", []),  # 55 com 11 números é o DDD do Rio Grande do Sul
+        ("loja 24", [loja]),
+        ("24", [loja]),
+        *((literal, [percent]) for literal in ("50%", "a_b", "\\")),
+        ("()", []),
+        ("zzz", []),
+    ):
+        assert await found(client, admin_header, "/contacts", search=search) == expected, search
+
+    page = {"search": "silva", "limit": 1}
+    assert await found(client, admin_header, "/contacts", **page) == [ana]
+    assert await found(client, admin_header, "/contacts", **page, offset=1) == [joao]
+
+
+@pytest.mark.asyncio
+async def test_search_leads(client: AsyncClient, admin_header: dict, user_header: dict) -> None:
+    admin, user = [
+        (await client.get("/users/me", headers=headers)).json()["id"]
+        for headers in (admin_header, user_header)
+    ]
+    post = partial(create, client, admin_header)
+    contact = {"responsible_user_id": admin, "email": "reforma@empresa.com"}
+    ana = (await post("/contacts", name="Ana Souza", phone="11999991234", **contact))["id"]
+    joao = (await post("/contacts", name="João", responsible_user_id=admin))["id"]
+    sales, support = [(await post("/pipelines", name=name))["id"] for name in ("Vendas", "Suporte")]
+    color = {"color": "#f59e0b"}
+    contacted = await post("/pipeline_stages", pipeline_id=sales, name="Contato", **color)
+    kitchen, bathroom, website, ana_twice = (
+        "Reforma da cozinha",
+        "Reforma do banheiro",
+        "Site",
+        "Reforma da Ana",
+    )
+    for lead in (
+        {"name": kitchen, "contact_id": ana, "pipeline_id": sales},
+        {"name": bathroom, "pipeline_id": sales},
+        {"name": website, "contact_id": joao, "stage_id": contacted["id"]},
+        {"name": ana_twice, "contact_id": ana, "pipeline_id": support, "responsible_user_id": user},
+    ):
+        await post("/leads", **{"responsible_user_id": admin, **lead})
+
+    for params, expected in (
+        ({"search": " "}, [ana_twice, website, bathroom, kitchen]),
+        ({"search": "reforma"}, [ana_twice, bathroom, kitchen]),
+        ({"search": "ANÁ"}, [ana_twice, kitchen]),
+        ({"search": "reforma ana"}, [ana_twice, kitchen]),
+        ({"search": "souza cozinha"}, [kitchen]),
+        ({"search": "joao site"}, [website]),
+        ({"search": "joao reforma"}, []),
+        ({"search": "11999991234"}, []),
+        ({"search": "empresa.com"}, []),
+        ({"search": "reforma", "pipeline_id": sales}, [bathroom, kitchen]),
+        ({"search": "reforma", "stage_id": contacted["id"]}, []),
+        ({"search": "site", "stage_id": contacted["id"]}, [website]),
+        ({"search": "reforma", "contact_id": ana}, [ana_twice, kitchen]),
+        ({"search": "reforma", "responsible_user_id": admin}, [bathroom, kitchen]),
+        ({"search": "reforma", "limit": 1}, [ana_twice]),
+        ({"search": "ana", "limit": 1, "offset": 1}, [kitchen]),
+        ({"search": "ana", "limit": 1, "offset": 2}, []),
+        ({"search": "reforma", "pipeline_id": sales, "limit": 1, "offset": 1}, [kitchen]),
+        # só com palavras de 1 ou 2 letras, a consulta é outra
+        ({"search": "an"}, [ana_twice, bathroom, kitchen]),
+        ({"search": "an da"}, [ana_twice, kitchen]),
+        ({"search": "jo"}, [website]),
+        ({"search": "an", "pipeline_id": sales, "limit": 1, "offset": 1}, [kitchen]),
+    ):
+        assert await found(client, admin_header, "/leads", **params) == expected, params
+
+
+@pytest.mark.asyncio
+async def test_search_stays_in_the_company(
+    client: AsyncClient,
+    superadmin_header: dict,
+    admin_header: dict,
+    test_company: dict,
+    other_company: dict,
+) -> None:
+    for company, suffix in ((test_company, "de dentro"), (other_company, "de fora")):
+        post = partial(create, client, superadmin_header, company_id=company["id"])
+        user = await post(
+            path="/users", name="Bia", email=f"{suffix[3:]}@x.com", password="secret123"
+        )
+        owner = {"responsible_user_id": user["id"]}
+        contact = await post(path="/contacts", name=f"Ana {suffix}", phone="11999991234", **owner)
+        pipeline = await post(path="/pipelines", name="Vendas")
+        record = {"contact_id": contact["id"], "pipeline_id": pipeline["id"], **owner}
+        await post(path="/leads", name=f"Reforma {suffix}", **record)
+
+    for path, name, searches in (
+        ("/contacts", "Ana", ("ana", "11999991234")),
+        ("/leads", "Reforma", ("ana", "an", "reforma", "reforma ana")),
+    ):
+        inside, outside = f"{name} de dentro", f"{name} de fora"
+        for search in searches:
+            search_in = partial(found, client, path=path, search=search)
+            other = {"company_id": other_company["id"]}
+            assert await search_in(admin_header) == [inside], search
+            assert await search_in(superadmin_header) == [outside, inside], search
+            assert await search_in(superadmin_header, **other) == [outside], search
+            params = {"search": search, **other}
+            refused = await client.get(path, headers=admin_header, params=params)
+            assert refused.status_code == 404, search
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/contacts", "/leads"])
+async def test_search_limits(client: AsyncClient, admin_header: dict, path: str) -> None:
+    many_words = " ".join("abcde" * 10) + "f"
+    assert len(many_words) == 100
+    for search, status in ((many_words, 200), ("a" * 101, 422), ("a\x00b", 422)):
+        listed = await client.get(path, headers=admin_header, params={"search": search})
+        assert listed.status_code == status, search

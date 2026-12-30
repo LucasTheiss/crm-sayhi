@@ -7,6 +7,8 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 # Ana@x.com e ana@x.com são a mesma caixa: grava e compara em minúscula
 Email = Annotated[EmailStr, AfterValidator(str.lower)]
 HEX_COLOR = r"^#[0-9a-fA-F]{6}$"
+# vazia é a lista inteira: é o que a tela manda quando a pessoa apaga o texto
+Search = Annotated[str, StringConstraints(max_length=100)]
 
 
 # schema do que é de um lead ou de um contato, nunca dos dois

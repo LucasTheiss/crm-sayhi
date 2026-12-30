@@ -1,11 +1,12 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, UniqueConstraint, func
+from sqlalchemy import DateTime, ForeignKey, Index, String, UniqueConstraint, column, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
+from app.core.search import digits, fold
 
 
 class Contact(Base):
@@ -13,6 +14,14 @@ class Contact(Base):
     __table_args__ = (
         UniqueConstraint("company_id", "email", name="uq_contacts_company_id_email"),
         Index("ix_contacts_custom_fields", "custom_fields", postgresql_using="gin"),
+        Index(
+            "ix_contacts_search",
+            fold(column("name")).label("name"),
+            fold(column("email")).label("email"),
+            digits(column("phone")).label("phone"),
+            postgresql_using="gin",
+            postgresql_ops=dict.fromkeys(("name", "email", "phone"), "gin_trgm_ops"),
+        ).ddl_if(dialect="postgresql"),  # o SQLite dos testes não tem essas funções
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

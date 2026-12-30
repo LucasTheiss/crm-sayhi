@@ -178,6 +178,7 @@ erDiagram
 - **Funil fixado:** `is_pinned` põe o funil no topo da lista, para a empresa inteira. Pode haver vários; a ordem é fixados primeiro, depois `sort`.
 - **Perda:** lead em etapa `lost` exige `loss_reason_id`; entrar em `won`/`lost` preenche `closed_at`, e trocar entre os dois grava data nova. Reabrir limpa `closed_at` e `loss_reason_id`.
 - **Lead × Contato:** N:1. Uma pessoa pode ter vários negócios; cada negócio tem no máximo uma pessoa.
+- **Busca:** a de contatos alcança nome, telefone e e-mail; a de leads, o nome do lead e o do contato. Ignora acento e maiúscula, e compara o telefone só pelos números. `contacts` e `leads` têm um índice só para ela, GIN com a extensão `pg_trgm`, que ajuda a partir de 3 letras.
 - **Tarefa:** nasce aberta, sem `result`, e concluir não exige escrever um. Pode passar para outro lead ou contato.
 - **Histórico:** o evento é gravado sozinho, no mesmo commit da mudança, com quem e quando; `author_id` nulo é mudança feita fora da API. Evento não muda nem é excluído; comentário, só pelo superadmin. A linha do tempo do lead ou contato é de qualquer usuário da empresa. O evento da empresa, sem lead nem contato, só o admin vê. Todo evento tem `before` e `after` no `payload`, com `{}` no lado que não existe, e o id de outra tabela vai com o nome: `"stage": {"id": 3, "name": "Novo"}`. O da empresa e o de tarefa têm também `record`, com `table`, `id` e `name` do registro: na tarefa, `name` é o texto dela, e a etapa leva também `pipeline`.
 

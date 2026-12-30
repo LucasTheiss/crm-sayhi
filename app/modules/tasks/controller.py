@@ -18,7 +18,7 @@ from app.core.shared_db import (
 from app.modules.contacts.model import Contact
 from app.modules.leads.model import Lead
 from app.modules.tasks.model import Task
-from app.modules.tasks.view import TaskCreate, TaskUpdate, TaskView
+from app.modules.tasks.view import TaskCreate, TaskListView, TaskUpdate, TaskView
 from app.modules.users.model import User
 
 controller = APIRouter()
@@ -51,7 +51,7 @@ def create_task(
     return task
 
 
-@controller.get("", response_model=list[TaskView])
+@controller.get("", response_model=list[TaskListView])
 def list_tasks(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
@@ -69,6 +69,7 @@ def list_tasks(
         page,
         company_id,
         Task.due_at,
+        names={"lead_name": Task.lead_id, "contact_name": Task.contact_id},
         lead_id=lead_id,
         contact_id=contact_id,
         responsible_user_id=responsible_user_id,

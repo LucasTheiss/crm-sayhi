@@ -68,3 +68,8 @@ class TaskView(BaseModel):
     due_at: datetime
     is_completed: bool
     result: str | None
+
+
+class TaskListView(TaskView):
+    lead_name: str | None
+    contact_name: str | None

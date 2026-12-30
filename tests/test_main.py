@@ -1,8 +1,9 @@
 import re
+from collections.abc import Iterator
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import text
+from sqlalchemy import Engine, event, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -94,6 +95,60 @@ async def test_list_pagination(
         assert refused.status_code == 422, query
 
 
+# o SQL que chega ao banco
+@pytest.fixture
+def queries(engine: Engine) -> Iterator[list[str]]:
+    sent: list[str] = []
+
+    def record(*args) -> None:
+        sent.append(args[2])
+
+    event.listen(engine, "before_cursor_execute", record)
+    yield sent
+    event.remove(engine, "before_cursor_execute", record)
+
+
+@pytest.mark.asyncio
+async def test_list_brings_the_names_in_one_query(
+    client: AsyncClient, queries: list[str], admin_header: dict
+) -> None:
+    me = (await client.get("/users/me", headers=admin_header)).json()["id"]
+    # um body só para todos: cada rota ignora o campo que não é dela
+    body = {"responsible_user_id": me, "type": "call", "text": "Ligar"}
+    body["due_at"] = "2026-12-31T15:00:00Z"
+
+    async def create(path: str, **fields) -> int:
+        created = await client.post(path, headers=admin_header, json={**body, **fields})
+        assert created.status_code == 201, created.text
+        return created.json()["id"]
+
+    async def names(path: str, *fields: str) -> list[list[str | None]]:
+        queries.clear()
+        listed = await client.get(path, headers=admin_header)
+        # a do usuário logado e a da lista, qualquer que seja o número de linhas
+        assert len(queries) == 2, queries
+        return [[row[field] for field in fields] for row in listed.json()]
+
+    body["pipeline_id"] = await create("/pipelines", name="Vendas")
+    ana, bia = [await create("/contacts", name=name) for name in ("Ana", "Bia")]
+    site = await create("/leads", name="Site", contact_id=ana)
+    await create("/tasks", lead_id=site)
+    assert await names("/leads", "contact_name") == [["Ana"]]
+    # a tarefa é do lead: o contato dele não aparece como se fosse o dela
+    assert await names("/tasks", "lead_name", "contact_name") == [["Site", None]]
+
+    await create("/leads", name="Plano")
+    store = await create("/leads", name="Loja", contact_id=bia)
+    await create("/tasks", contact_id=ana)
+    await create("/tasks", lead_id=store)
+    assert await names("/leads", "contact_name") == [["Bia"], [None], ["Ana"]]
+    assert await names("/tasks", "lead_name", "contact_name") == [
+        ["Site", None],
+        [None, "Ana"],
+        ["Loja", None],
+    ]
+
+
 @pytest.mark.asyncio
 async def test_invalid_body_is_422_and_is_not_echoed(
     client: AsyncClient, superadmin_header: dict
@@ -126,7 +181,7 @@ async def test_other_database_failure_is_still_500(
     monkeypatch.setattr(Session, "scalars", fail)
     # o cliente de teste repassa o erro que em produção vira 500
     with pytest.raises(OperationalError):
-        await client.get("/tasks", headers=superadmin_header)
+        await client.get("/tags", headers=superadmin_header)
 
 
 @pytest.mark.asyncio

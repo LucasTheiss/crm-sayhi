@@ -20,7 +20,7 @@ from app.modules.contacts.model import Contact
 from app.modules.custom_fields.service import get_with_new_values, new_values
 from app.modules.leads.model import Lead
 from app.modules.leads.service import get_entry_stage, get_stage, search_leads, set_stage
-from app.modules.leads.view import LeadCreate, LeadUpdate, LeadView
+from app.modules.leads.view import LeadCreate, LeadListView, LeadUpdate, LeadView
 from app.modules.loss_reasons.model import LossReason
 from app.modules.users.model import User
 
@@ -65,7 +65,7 @@ def create_lead(
     return lead
 
 
-@controller.get("", response_model=list[LeadView])
+@controller.get("", response_model=list[LeadListView])
 def list_leads(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
@@ -85,6 +85,7 @@ def list_leads(
         company_id,
         Lead.id.desc(),
         search=search_leads(search),
+        names={"contact_name": Lead.contact_id},
         pipeline_id=pipeline_id,
         stage_id=stage_id,
         contact_id=contact_id,

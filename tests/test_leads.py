@@ -82,7 +82,8 @@ async def test_crud(
     }
     path = f"/leads/{lead['id']}"
 
-    assert (await client.get("/leads", headers=user_header)).json() == [lead]
+    listed = {**lead, "contact_name": None}
+    assert (await client.get("/leads", headers=user_header)).json() == [listed]
     assert (await client.get(path, headers=user_header)).json() == lead
 
     # etapa de outro funil: o funil do lead acompanha
@@ -408,7 +409,8 @@ async def test_company_scope(
     foreign = await create(client, superadmin_header, "/leads", **outside.body)
     path = f"/leads/{foreign['id']}"
 
-    assert (await client.get("/leads", headers=user_header)).json() == [own]
+    listed = {**own, "contact_name": None}
+    assert (await client.get("/leads", headers=user_header)).json() == [listed]
     # filtrar por id de outra empresa não mostra o lead nem conta que o id existe
     filtered = await client.get(f"/leads?stage_id={foreign['stage_id']}", headers=user_header)
     assert (filtered.status_code, filtered.json()) == (200, [])

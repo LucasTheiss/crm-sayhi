@@ -64,7 +64,8 @@ async def test_crud(
     }
     path = f"/tasks/{task['id']}"
 
-    assert (await client.get("/tasks", headers=user_header)).json() == [task]
+    listed = {**task, "lead_name": "Ana", "contact_name": None}
+    assert (await client.get("/tasks", headers=user_header)).json() == [listed]
     assert (await client.get(path, headers=user_header)).json() == task
 
     changes = {
@@ -276,7 +277,8 @@ async def test_company_scope(
     foreign = await create(client, superadmin_header, "/tasks", **foreign_body)
     path = f"/tasks/{foreign['id']}"
 
-    assert (await client.get("/tasks", headers=user_header)).json() == [mine]
+    listed = {**mine, "lead_name": "Ana", "contact_name": None}
+    assert (await client.get("/tasks", headers=user_header)).json() == [listed]
     # filtrar por id de outra empresa não mostra a tarefa nem conta que o id existe
     filtered = await client.get(f"/tasks?lead_id={outside['lead_id']}", headers=user_header)
     assert (filtered.status_code, filtered.json()) == (200, [])

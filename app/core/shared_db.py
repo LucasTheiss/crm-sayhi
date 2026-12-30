@@ -1,11 +1,11 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any, Protocol, runtime_checkable
 
 from fastapi import HTTPException, Query
 from sqlalchemy import ColumnElement, SQLColumnExpression, func, inspect, select, union
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import InstrumentedAttribute, Session
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.core.auth import assert_company_access, is_superadmin
@@ -78,6 +78,7 @@ def list_company_scoped[T: Base](
     company_id: int | None = None,
     *order_by: SQLColumnExpression[Any],  # o id vem sempre por último, para desempatar
     search: Sequence[ColumnElement[bool]] = (),  # basta passar numa das condições
+    names: Mapping[str, InstrumentedAttribute[Any]] = {},  # {"contact_name": Lead.contact_id}
     **filters: Any,  # stage_id=1; None não filtra
 ) -> list[T]:
     assert_company_scoped(model)
@@ -91,13 +92,25 @@ def list_company_scoped[T: Base](
         query = query.where(column == company_id)
     query = query.filter_by(**{k: v for k, v in filters.items() if v is not None})
     order = (*order_by, *inspect(model).primary_key)
+    target = getattr(model, "id")
     if search:
         # uma consulta por condição, cada uma com o seu índice: num OR entre duas tabelas, nenhum
-        target = getattr(model, "id")
         found = query.with_only_columns(target).order_by(*order).limit(page.offset + page.limit)
         query = select(model).where(target.in_(union(*(found.where(c) for c in search))))
     query = query.order_by(*order).limit(page.limit).offset(page.offset)
-    return list(db.scalars(query))
+    if not names:
+        return list(db.scalars(query))
+    # JOIN só nas linhas da página: antes do LIMIT, juntaria também as que o offset pula
+    query = select(model).where(target.in_(query.with_only_columns(target))).order_by(*order)
+    for foreign_key in names.values():
+        [reference] = foreign_key.expression.foreign_keys
+        parent = reference.column.table
+        query = query.outerjoin(parent, reference.column == foreign_key).add_columns(parent.c.name)
+    rows = db.execute(query).all()
+    # atributo solto, e não do model: rota que não pede os nomes dá erro, em vez de mostrar nulo
+    for row in rows:
+        vars(row[0]).update(zip(names, row[1:]))
+    return [row[0] for row in rows]
 
 
 # `scope` são as colunas que separam uma lista da outra: company_id=1, pipeline_id=1

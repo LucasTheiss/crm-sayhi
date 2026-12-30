@@ -1010,6 +1010,10 @@ async def test_search_leads(client: AsyncClient, admin_header: dict, user_header
     ):
         assert await found(client, admin_header, "/leads", **params) == expected, params
 
+    listed = await client.get("/leads", headers=admin_header, params={"search": "reforma"})
+    names = [row["contact_name"] for row in listed.json()]
+    assert names == ["Ana Souza", None, "Ana Souza"]
+
 
 @pytest.mark.asyncio
 async def test_search_stays_in_the_company(

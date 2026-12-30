@@ -57,3 +57,7 @@ class LeadView(BaseModel):
     closed_at: datetime | None
     created_at: datetime
     updated_at: datetime
+
+
+class LeadListView(LeadView):
+    contact_name: str | None

@@ -1,6 +1,6 @@
 # Setup do frontend (uma vez só)
 
-Use Node 22, como o CI. Num Node mais antigo o `npm` avisa `EBADENGINE` e segue: conte isso no resumo. Rode os comandos em `frontend/`.
+Use Node 26, como o CI. Num Node mais antigo o `npm` avisa `EBADENGINE` e segue: conte isso no resumo. Rode os comandos em `frontend/`.
 
 1. Alias `@/`. Em `tsconfig.json`, na raiz do objeto: `"compilerOptions": { "paths": { "@/*": ["./src/*"] } }`. Em `tsconfig.app.json`, dentro de `compilerOptions`: `"paths": { "@/*": ["./src/*"] }`.
 

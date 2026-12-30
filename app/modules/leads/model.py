@@ -17,7 +17,7 @@ class Lead(Base):
         Index("ix_leads_company_id_id", "company_id", "id"),
         # company_id no meio: sem ele, o plano genérico lê o índice da empresa inteira, 10 ms
         # em vez de 0,7 ms com 100 mil leads
-        Index("ix_leads_stage_id_company_id_id", "stage_id", "company_id", "id"),
+        Index("ix_leads_stage_id_company_id_sort_id", "stage_id", "company_id", "sort", "id"),
         Index("ix_leads_contact_id_company_id_id", "contact_id", "company_id", "id"),
         Index("ix_leads_custom_fields", "custom_fields", postgresql_using="gin"),
         Index(
@@ -39,6 +39,8 @@ class Lead(Base):
     loss_reason_id: Mapped[int | None] = mapped_column(ForeignKey("loss_reasons.id"))
     name: Mapped[str] = mapped_column(String(200))
     price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    # ordem na etapa, maior em cima. Sem precisão: cada card solto no mesmo vão soma uma casa
+    sort: Mapped[Decimal] = mapped_column(Numeric)
     custom_fields: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

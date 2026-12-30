@@ -19,7 +19,7 @@ from app.core.types import Search
 from app.modules.contacts.model import Contact
 from app.modules.custom_fields.service import get_with_new_values, new_values
 from app.modules.leads.model import Lead
-from app.modules.leads.service import get_entry_stage, get_stage, search_leads, set_stage
+from app.modules.leads.service import get_entry_stage, get_stage, search_leads, set_sort, set_stage
 from app.modules.leads.view import LeadCreate, LeadListView, LeadUpdate, LeadView
 from app.modules.loss_reasons.model import LossReason
 from app.modules.users.model import User
@@ -60,6 +60,7 @@ def create_lead(
         custom_fields=new_values(db, Lead, company_id, body.custom_fields),
     )
     set_stage(db, lead, stage, body.loss_reason_id)
+    set_sort(db, lead, None)
     db.add(lead)
     commit_or_409(db, integrity_detail)
     return lead
@@ -112,13 +113,16 @@ def update_lead(
     lead = get_with_new_values(db, current, Lead, lead_id, body.custom_fields)
     _assert_references(db, body, lead.company_id)
     stage_id = lead.stage_id if body.stage_id is None else body.stage_id
+    moved = stage_id != lead.stage_id or "after_lead_id" in body.model_fields_set
     set_stage(db, lead, get_stage(db, stage_id, lead.company_id), body.loss_reason_id)
     nullable = {"contact_id", "price"}
-    exclude = {"stage_id", "loss_reason_id", "custom_fields"}
+    exclude = {"stage_id", "after_lead_id", "loss_reason_id", "custom_fields"}
     changes = body.model_dump(exclude_unset=True, exclude=exclude)
     for field, value in changes.items():
         if value is not None or field in nullable:
             setattr(lead, field, value)
+    if moved:
+        set_sort(db, lead, body.after_lead_id)
     commit_or_409(db, integrity_detail)
     return lead
 

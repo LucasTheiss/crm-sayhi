@@ -1,11 +1,12 @@
 from datetime import UTC, datetime
+from decimal import Decimal
 
 from fastapi import HTTPException
-from sqlalchemy import ColumnElement, and_, exists, select
+from sqlalchemy import ColumnElement, and_, exists, func, select
 from sqlalchemy.orm import Session
 
 from app.core.search import has, has_all, split_words
-from app.core.shared_db import assert_same_company, get_or_404
+from app.core.shared_db import assert_same_company, get_or_404, next_sort
 from app.modules.contacts.model import Contact
 from app.modules.leads.model import Lead
 from app.modules.pipeline_stages.enums import StageType
@@ -54,6 +55,35 @@ def set_stage(db: Session, lead: Lead, stage: PipelineStage, loss_reason_id: int
         lead.closed_at = None if stage.type == StageType.OPEN else datetime.now(UTC)
     lead.pipeline_id = stage.pipeline_id
     lead.stage_id = stage.id
+
+
+# põe o card logo abaixo de `after_lead_id`, na etapa em que o lead já está; nulo é o topo
+def set_sort(db: Session, lead: Lead, after_lead_id: int | None) -> None:
+    if not db.is_modified(lead):  # mudar só a ordem não conta como edição
+        lead.updated_at = Lead.updated_at
+    # um por vez na etapa: dois juntos empatariam, e nenhum card caberia mais entre eles
+    get_or_404(db, PipelineStage, lead.stage_id, lock=True)
+    stage = {"stage_id": lead.stage_id, "company_id": lead.company_id}
+    if after_lead_id is None:
+        lead.sort = Decimal(next_sort(db, Lead, **stage))
+        return
+    after = get_or_404(db, Lead, after_lead_id)
+    assert_same_company(after, lead.company_id)
+    if after is lead or after.stage_id != lead.stage_id:
+        raise HTTPException(
+            status_code=400, detail="A etapa mudou, recarregue a página e tente de novo"
+        )
+    below = (
+        select(Lead.sort)
+        .filter_by(**stage)
+        .where(Lead.sort < after.sort, Lead.id != lead.id)
+        .order_by(Lead.sort.desc())
+        .limit(1)
+    )
+    low = func.coalesce(below.scalar_subquery(), after.sort - 2)
+    # shortcut: cada card solto no mesmo vão soma uma casa, e depois de 5 mil o índice recusa a
+    # linha, renumerar a etapa se ocorrer. No Postgres, * 0.5 é exato; / 2 e Decimal arredondam
+    lead.sort = db.scalars(select((after.sort + low) * Decimal("0.5"))).one()
 
 
 # uma condição para cada nome que pode ter a palavra mais longa

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import text, update
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
 from app.modules import Lead
@@ -193,6 +193,117 @@ async def test_list_is_newest_first_and_filters_add_up(
     ):
         listed = await client.get(f"/leads?{query}", headers=user_header)
         assert [row["id"] for row in listed.json()] == expected, query
+
+
+# os cards da etapa, de cima para baixo
+def cards(db: Session, stage_id: int) -> list[int]:
+    query = select(Lead.id).where(Lead.stage_id == stage_id)
+    return list(db.scalars(query.order_by(Lead.sort.desc(), Lead.id.desc())))
+
+
+@pytest.mark.asyncio
+async def test_card_stays_where_it_is_dropped(
+    client: AsyncClient, db: Session, user_header: dict, sales: SimpleNamespace, body: dict
+) -> None:
+    async def drop(lead_id: int, **changes) -> None:
+        moved = await client.patch(f"/leads/{lead_id}", headers=user_header, json=changes)
+        assert moved.status_code == 200, moved.text
+
+    a, b, c, d = [(await create(client, user_header, "/leads", **body))["id"] for _ in range(4)]
+    assert cards(db, sales.new) == [d, c, b, a]
+    for lead_id, after, expected in (
+        (a, d, [d, a, c, b]),
+        (d, c, [a, c, d, b]),
+        (a, b, [c, d, b, a]),
+        (b, None, [b, c, d, a]),
+        (b, None, [b, c, d, a]),
+        (d, c, [b, c, d, a]),
+    ):
+        await drop(lead_id, after_lead_id=after)
+        assert cards(db, sales.new) == expected, (lead_id, after)
+    # repetido, o pedido grava o mesmo número: senão cada repetição gastaria um pouco do vão
+    positions = select(Lead.id, Lead.sort).order_by(Lead.id)
+    before = db.execute(positions).all()
+    await drop(d, after_lead_id=c)
+    assert db.execute(positions).all() == before
+
+    # em outra etapa: no lugar que veio ou, sem ele, no topo
+    for lead_id, changes, expected in (
+        (d, {}, [d]),
+        (b, {"after_lead_id": d}, [d, b]),
+        (c, {"after_lead_id": d}, [d, c, b]),
+        (a, {}, [a, d, c, b]),
+    ):
+        await drop(lead_id, stage_id=sales.contacted, **changes)
+        assert cards(db, sales.contacted) == expected, (lead_id, changes)
+
+    # sem lugar, a mesma etapa é pedido repetido ou formulário salvo: o card fica onde está
+    for changes in ({"stage_id": sales.contacted}, {"stage_id": None}, {"name": "Loja"}):
+        await drop(c, **changes)
+        assert cards(db, sales.contacted) == [a, d, c, b], changes
+    new = await create(client, user_header, "/leads", **{**body, "stage_id": sales.contacted})
+    assert cards(db, sales.contacted) == [new["id"], a, d, c, b]
+
+    # a lista não acompanha: segue do mais novo para o mais antigo
+    listed = (await client.get("/leads", headers=user_header)).json()
+    assert [row["id"] for row in listed] == [new["id"], d, c, b, a]
+
+
+@pytest.mark.asyncio
+async def test_changing_only_the_order_is_not_an_edit(
+    client: AsyncClient, db: Session, user_header: dict, sales: SimpleNamespace, body: dict
+) -> None:
+    a, b = [await create(client, user_header, "/leads", **body) for _ in range(2)]
+    path, timeline = f"/leads/{b['id']}", f"/history?lead_id={b['id']}"
+    db.execute(update(Lead).values(updated_at=datetime(2026, 1, 1, tzinfo=UTC)))
+    db.commit()
+    before = (await client.get(path, headers=user_header)).json()
+    events = (await client.get(timeline, headers=user_header)).json()
+    for changes in (
+        {"after_lead_id": a["id"]},
+        {"after_lead_id": None},
+        {"after_lead_id": a["id"], "stage_id": sales.new, "name": b["name"]},
+    ):
+        moved = await client.patch(path, headers=user_header, json=changes)
+        assert (moved.status_code, moved.json()) == (200, before), changes
+        assert (await client.get(path, headers=user_header)).json() == before, changes
+        assert (await client.get(timeline, headers=user_header)).json() == events, changes
+    assert cards(db, sales.new) == [a["id"], b["id"]]
+
+    # junto com outra mudança, é edição como sempre foi
+    changes = {"after_lead_id": None, "name": "Loja"}
+    edited = (await client.patch(path, headers=user_header, json=changes)).json()
+    assert edited == {**before, "name": "Loja", "updated_at": edited["updated_at"]}
+    assert edited["updated_at"] > before["updated_at"]
+
+
+@pytest.mark.asyncio
+async def test_card_above_is_in_the_stage(
+    client: AsyncClient,
+    db: Session,
+    superadmin_header: dict,
+    user_header: dict,
+    sales: SimpleNamespace,
+    outside: SimpleNamespace,
+    body: dict,
+) -> None:
+    a, b = [(await create(client, user_header, "/leads", **body))["id"] for _ in range(2)]
+    foreign = (await create(client, superadmin_header, "/leads", **outside.body))["id"]
+    contacted = {"stage_id": sales.contacted}
+    changed = {"detail": "A etapa mudou, recarregue a página e tente de novo"}
+    for changes, status, answer in (
+        ({"after_lead_id": foreign}, 404, NOT_FOUND),
+        ({"after_lead_id": 999}, 404, NOT_FOUND),
+        ({"after_lead_id": b, **contacted}, 400, changed),
+        ({"after_lead_id": a, **contacted}, 400, changed),  # ele mesmo ainda não está lá
+        ({"after_lead_id": a}, 400, changed),
+    ):
+        for headers in (user_header, superadmin_header):
+            refused = await client.patch(f"/leads/{a}", headers=headers, json=changes)
+            assert (refused.status_code, refused.json()) == (status, answer), changes
+    refused = await client.patch(f"/leads/{a}", headers=user_header, json={"after_lead_id": ""})
+    assert refused.status_code == 422  # vazio não pode passar por "topo"
+    assert (cards(db, sales.new), cards(db, sales.contacted)) == ([b, a], [])
 
 
 @pytest.mark.asyncio

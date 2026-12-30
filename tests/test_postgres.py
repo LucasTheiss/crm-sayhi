@@ -35,6 +35,7 @@ from app.modules.custom_fields.service import (
     set_options,
 )
 from app.modules.custom_fields.view import OptionUpdate
+from app.modules.leads.service import set_sort
 from app.modules.users.enums import TokenType
 from app.modules.users.service import (
     change_email,
@@ -295,6 +296,80 @@ async def test_lead_moved_while_its_pipeline_is_deleted(
         assert deleted.json() == {
             "detail": "Funil em uso, mova os negócios para outro funil antes de excluir"
         }
+
+
+# os cards da etapa, de cima para baixo
+def cards(db: Session) -> list[int]:
+    return list(db.scalars(select(Lead.id).order_by(Lead.sort.desc(), Lead.id.desc())))
+
+
+async def drop(client: AsyncClient, headers: dict, lead_id: int, after: int) -> None:
+    changes = {"after_lead_id": after}
+    moved = await client.patch(f"/leads/{lead_id}", headers=headers, json=changes)
+    assert moved.status_code == 200, moved.text
+
+
+# sempre em segundo lugar, cada card cai no meio do vão do anterior: a conta não pode arredondar
+@pytest.mark.asyncio
+async def test_many_cards_dropped_in_the_same_gap(
+    client: AsyncClient, db: Session, admin_header: dict
+) -> None:
+    lead, _ = await create_lead(client, admin_header)
+    record = {name: lead[name] for name in ("name", "stage_id", "responsible_user_id")}
+    for _ in range(2):
+        await client.post("/leads", headers=admin_header, json=record)
+    first, below, last = cards(db)
+    for n in range(150):
+        await drop(client, admin_header, last, first)
+        below, last = last, below
+        assert cards(db) == [first, below, last], n
+
+
+@pytest.mark.asyncio
+async def test_two_cards_enter_the_same_place_at_the_same_time(
+    client: AsyncClient, db: Session, admin_header: dict
+) -> None:
+    lead, _ = await create_lead(client, admin_header)
+    record = {name: lead[name] for name in ("name", "stage_id", "responsible_user_id")}
+    await asyncio.gather(
+        *(client.post("/leads", headers=admin_header, json=record) for _ in range(9))
+    )
+    assert len({*db.scalars(select(Lead.sort))}) == 10
+
+    a, b, c, *rest = cards(db)
+    # `b` é o mais novo: se empatassem, ficaria em cima de `c`, que foi solto depois
+    set_sort(db, db.get_one(Lead, b), a)
+    path, changes = f"/leads/{c}", {"after_lead_id": a}
+    moved = await patch_before_commit(client, db, path, admin_header, changes)
+    assert moved.status_code == 200, moved.text
+    assert cards(db) == [a, c, b, *rest]
+
+    # quem chega primeiro varia, então repete
+    move = partial(drop, client, admin_header)
+    for _ in range(20):
+        await asyncio.gather(move(b, a), move(c, a))
+        assert sorted(cards(db)[1:3]) == sorted([b, c])
+        # um embaixo do outro: quem travasse também o card de cima daria deadlock
+        await asyncio.gather(move(b, c), move(c, b))
+
+
+@pytest.mark.asyncio
+async def test_pipeline_deleted_while_a_lead_enters_it(
+    client: AsyncClient, db: Session, admin_header: dict
+) -> None:
+    lead, _ = await create_lead(client, admin_header)
+    gone, (stage_id, *_) = await create_lead(client, admin_header)
+    await client.delete(f"/leads/{gone['id']}", headers=admin_header)
+    moving = db.get_one(Lead, lead["id"])
+    moving.pipeline_id, moving.stage_id = gone["pipeline_id"], stage_id
+    set_sort(db, moving, None)
+    path = f"/pipelines/{gone['pipeline_id']}"
+    refused = await patch_before_commit(client, db, path, admin_header, None, "DELETE")
+    # quem exclui trava as etapas antes do DELETE: sem isso, um esperava o outro, e deadlock também
+    # é 409
+    assert refused.json() == {
+        "detail": "Funil em uso, mova os negócios para outro funil antes de excluir"
+    }
 
 
 @pytest.mark.asyncio
@@ -719,7 +794,7 @@ async def test_cleanup_reaches_only_the_value(
             record = {"company_id": company_id, "custom_fields": values, "name": "Ana"}
             record["responsible_user_id"] = lead["responsible_user_id"]
             stage = {name: lead[name] for name in ("pipeline_id", "stage_id")}
-            db.add_all([Lead(**record, **stage, updated_at=old), Contact(**record)])
+            db.add_all([Lead(**record, **stage, sort=1, updated_at=old), Contact(**record)])
     db.commit()
 
     if type == "text":
@@ -801,10 +876,8 @@ async def test_value_saved_while_it_is_cleared(
         if save == "POST":
             company_id = lead["company_id"]
             filled = new_values(db, Lead, company_id, values)
-            pipeline_id = lead["pipeline_id"]
-            db.add(
-                Lead(**record, company_id=company_id, pipeline_id=pipeline_id, custom_fields=filled)
-            )
+            place = {"pipeline_id": lead["pipeline_id"], "sort": 2}
+            db.add(Lead(**record, **place, company_id=company_id, custom_fields=filled))
         else:
             admin = db.get_one(User, lead["responsible_user_id"])
             get_with_new_values(db, admin, Lead, lead["id"], values)

@@ -115,6 +115,7 @@ erDiagram
         int loss_reason_id FK "nullable"
         string name
         numeric price "nullable"
+        numeric sort "na etapa, maior em cima"
         jsonb custom_fields
         datetime closed_at "nullable"
         datetime created_at
@@ -177,6 +178,7 @@ erDiagram
 - **Funil:** nasce com as etapas `Novo` (`open`), `Ganho` (`won`) e `Perdido` (`lost`). Tem sempre exatamente 1 `won`, 1 `lost` e ao menos 1 `open`; a primeira `open` na ordem é a de entrada. `leads.stage_id` deve pertencer a `leads.pipeline_id` (validado na aplicação).
 - **Funil fixado:** `is_pinned` põe o funil no topo da lista, para a empresa inteira. Pode haver vários; a ordem é fixados primeiro, depois `sort`.
 - **Perda:** lead em etapa `lost` exige `loss_reason_id`; entrar em `won`/`lost` preenche `closed_at`, e trocar entre os dois grava data nova. Reabrir limpa `closed_at` e `loss_reason_id`.
+- **Ordem dos cards:** `leads.sort` é o lugar do lead na etapa, um só para a empresa inteira; no empate, o mais novo vem primeiro. Lead novo, ou que muda de etapa sem dizer o lugar, entra no topo. Solto entre dois, fica com o meio do caminho entre eles, e só a linha dele muda: por isso a coluna não tem precisão fixa. Mudar só a ordem não mexe em `updated_at` nem vai para o histórico.
 - **Lead × Contato:** N:1. Uma pessoa pode ter vários negócios; cada negócio tem no máximo uma pessoa.
 - **Busca:** a de contatos alcança nome, telefone e e-mail; a de leads, o nome do lead e o do contato. Ignora acento e maiúscula, e compara o telefone só pelos números. `contacts` e `leads` têm um índice só para ela, GIN com a extensão `pg_trgm`, que ajuda a partir de 3 letras.
 - **Tarefa:** nasce aberta, sem `result`, e concluir não exige escrever um. Pode passar para outro lead ou contato, só por admin. Quem não é admin só muda o prazo e conclui.

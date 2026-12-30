@@ -35,6 +35,7 @@ class LeadCreate(BaseModel):
 
 class LeadUpdate(BaseModel):
     stage_id: int | None = None
+    after_lead_id: int | None = None  # o card de cima; nulo é o topo, e omitido não mexe na ordem
     contact_id: Annotated[int | None, NullIfBlank] = None
     responsible_user_id: int | None = None
     loss_reason_id: Annotated[int | None, NullIfBlank] = None

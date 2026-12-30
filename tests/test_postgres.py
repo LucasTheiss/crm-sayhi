@@ -1,21 +1,15 @@
-# O que o SQLite dos outros testes não prova: migrations, limite de inteiro, \u0000, acento, trava
-# de linha e jsonb. Mesmas fixtures do conftest, com `engine` trocado por um Postgres de verdade.
+# O que o SQLite não prova: migrations, limite de inteiro, \u0000, acento, trava de linha e jsonb.
+# Rodam sempre em Postgres; os dos outros arquivos, só no CI.
 import asyncio
-import os
-import subprocess
-import sys
-from collections.abc import Iterator
 from datetime import UTC, datetime
 from decimal import Decimal
 from functools import partial
 from itertools import count, product
 
 import pytest
-from docker.errors import DockerException
 from httpx import AsyncClient, Response
-from sqlalchemy import Engine, create_engine, event, func, select, text, update
+from sqlalchemy import Engine, event, func, select, text, update
 from sqlalchemy.orm import Session
-from testcontainers.community.postgres import PostgresContainer
 
 from app.core.auth import access_token
 from app.core.database import Base
@@ -47,35 +41,9 @@ from app.modules.users.service import (
 )
 
 
-@pytest.fixture(scope="module")
-def migrated() -> Iterator[Engine]:
-    try:
-        container = PostgresContainer("postgres:16", driver="psycopg")
-        # o padrão é 1 s: aqui cada rodada com deadlock esperaria à toa
-        container.with_command("postgres -c deadlock_timeout=100ms")
-    except DockerException:
-        if os.environ.get("CI"):
-            raise
-        pytest.skip("precisa do Docker ligado")
-    with container:
-        url = container.get_connection_url()
-        # processo à parte: o alembic lê a URL do ambiente e troca a configuração de log
-        subprocess.run(
-            [sys.executable, "-m", "alembic", "upgrade", "head"],
-            env={**os.environ, "DATABASE_URL": url},
-            check=True,
-        )
-        engine = create_engine(url)
-        yield engine
-        engine.dispose()
-
-
 @pytest.fixture
-def engine(migrated: Engine) -> Iterator[Engine]:
-    yield migrated
-    with migrated.begin() as connection:
-        tables = ", ".join(Base.metadata.tables)
-        connection.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+def engine(postgres: Engine) -> Engine:
+    return postgres
 
 
 @pytest.mark.asyncio
@@ -306,18 +274,6 @@ async def test_lead_moved_while_another_request_closes_it(
     # sem trava, a etapa ficava aberta com a data e o motivo do outro pedido
     assert (await client.get(path, headers=admin_header)).json() == moved
 
-    # closed_at é calculado na API, e o SQLite não prova que volta igual: ele perde o fuso
-    closed = (await client.patch(path, headers=admin_header, json=closing)).json()
-    assert closed["closed_at"] is not None
-    assert (await client.get(path, headers=admin_header)).json() == closed
-
-    # nem que o evento guarda a mesma data, ao fechar e ao reabrir
-    await client.patch(path, headers=admin_header, json={"stage_id": contacted})
-    timeline = await client.get(f"/history?lead_id={lead['id']}&limit=2", headers=admin_header)
-    reopening, closing_event = [row["payload"] for row in timeline.json()]
-    assert closing_event["after"]["closed_at"] == closed["closed_at"]
-    assert reopening["before"]["closed_at"] == closed["closed_at"]
-
 
 @pytest.mark.asyncio
 async def test_lead_moved_while_its_pipeline_is_deleted(
@@ -349,8 +305,6 @@ async def test_task_moved_while_another_request_moves_it(
     body = {"type": "call", "text": "Ligar", "due_at": "2026-12-31T12:00:00-03:00"}
     task = await create("/tasks", **record, **body, lead_id=lead["id"])
     path = f"/tasks/{task['id']}"
-    # o SQLite não prova que a data volta igual à que o POST respondeu: ele perde o fuso
-    assert (await client.get(path, headers=admin_header)).json() == task
 
     db.execute(update(Task).values(lead_id=None, contact_id=contact["id"]))
     change = {"lead_id": other["id"]}
@@ -545,26 +499,6 @@ async def test_task_changed_while_a_lead_is_deleted(
             (409, 204),
             (done, 409),
         )
-
-
-# o SQLite perde o fuso: nele a mesma data parece outra, e o antes não volta igual
-@pytest.mark.asyncio
-async def test_due_date_event(client: AsyncClient, admin_header: dict) -> None:
-    lead, _ = await create_lead(client, admin_header)
-    body = {"type": "call", "text": "Ligar", "due_at": "2026-12-31T15:00:00Z"}
-    body |= {"lead_id": lead["id"], "responsible_user_id": lead["responsible_user_id"]}
-    task = (await client.post("/tasks", headers=admin_header, json=body)).json()
-    for same in ("2026-12-31T15:00:00Z", "2026-12-31T12:00:00-03:00"):
-        path, changes = f"/tasks/{task['id']}", {"due_at": same}
-        assert (await client.patch(path, headers=admin_header, json=changes)).json() == task
-    changes = {"due_at": "2027-01-01T12:00:00-03:00"}
-    postponed = (await client.patch(path, headers=admin_header, json=changes)).json()
-
-    listed = await client.get(f"/history?lead_id={lead['id']}", headers=admin_header)
-    event, created = listed.json()
-    assert (event["type"], created["type"]) == ("task_changed", "created")
-    assert event["payload"]["before"] == {"due_at": task["due_at"]}
-    assert event["payload"]["after"] == {"due_at": postponed["due_at"]}
 
 
 @pytest.mark.asyncio

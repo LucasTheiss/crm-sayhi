@@ -19,11 +19,6 @@ async def create(client: AsyncClient, headers: dict, path: str, **body) -> dict:
     return created.json()
 
 
-# o SQLite perde o fuso: só a resposta que acabou de gravar a data ainda tem o Z
-def reread(task: dict) -> dict:
-    return {**task, "due_at": task["due_at"].removesuffix("Z")}
-
-
 async def create_targets(client: AsyncClient, headers: dict, **fields) -> SimpleNamespace:
     record = {"name": "Ana", **fields}
     pipeline = await create(client, headers, "/pipelines", **record)
@@ -69,8 +64,8 @@ async def test_crud(
     }
     path = f"/tasks/{task['id']}"
 
-    assert (await client.get("/tasks", headers=user_header)).json() == [reread(task)]
-    assert (await client.get(path, headers=user_header)).json() == reread(task)
+    assert (await client.get("/tasks", headers=user_header)).json() == [task]
+    assert (await client.get(path, headers=user_header)).json() == task
 
     changes = {
         "contact_id": own.contact_id,
@@ -84,7 +79,7 @@ async def test_crud(
     updated = await client.patch(path, headers=user_header, json=changes)
     assert updated.status_code == 200
     assert updated.json() == {**task, **changes, "lead_id": None}
-    assert (await client.get(path, headers=user_header)).json() == reread(updated.json())
+    assert (await client.get(path, headers=user_header)).json() == updated.json()
 
     assert (await client.delete(path, headers=user_header)).status_code == 204
     assert (await client.get(path, headers=user_header)).status_code == 404
@@ -105,7 +100,7 @@ async def test_task_is_born_open_and_completing_does_not_ask_for_a_result(
     ):
         updated = await client.patch(path, headers=user_header, json=changes)
         assert updated.status_code == 200, changes
-        expected = {**reread(task), "is_completed": is_completed, "result": result}
+        expected = {**task, "is_completed": is_completed, "result": result}
         assert updated.json() == expected, changes
 
 
@@ -246,7 +241,7 @@ async def test_company_scope(
     foreign = await create(client, superadmin_header, "/tasks", **foreign_body)
     path = f"/tasks/{foreign['id']}"
 
-    assert (await client.get("/tasks", headers=user_header)).json() == [reread(mine)]
+    assert (await client.get("/tasks", headers=user_header)).json() == [mine]
     # filtrar por id de outra empresa não mostra a tarefa nem conta que o id existe
     filtered = await client.get(f"/tasks?lead_id={outside['lead_id']}", headers=user_header)
     assert (filtered.status_code, filtered.json()) == (200, [])
@@ -309,7 +304,7 @@ async def test_deactivated_responsible_is_refused(
     done = await client.patch(
         f"/tasks/{before['id']}", headers=user_header, json={"is_completed": True}
     )
-    assert done.json() == {**reread(before), "is_completed": True}
+    assert done.json() == {**before, "is_completed": True}
 
 
 @pytest.mark.asyncio

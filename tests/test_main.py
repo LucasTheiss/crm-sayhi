@@ -118,10 +118,12 @@ async def test_invalid_body_is_422_and_is_not_echoed(
 # só o deadlock vira 409, provado em test_postgres.py
 @pytest.mark.asyncio
 async def test_other_database_failure_is_still_500(
-    client: AsyncClient, db: Session, superadmin_header: dict
+    client: AsyncClient, superadmin_header: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    db.execute(text("DROP TABLE tasks"))
-    db.commit()
+    def fail(*_: object) -> None:
+        raise OperationalError("SELECT 1", None, Exception("conexão perdida"))
+
+    monkeypatch.setattr(Session, "scalars", fail)
     # o cliente de teste repassa o erro que em produção vira 500
     with pytest.raises(OperationalError):
         await client.get("/tasks", headers=superadmin_header)

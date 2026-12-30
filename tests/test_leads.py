@@ -208,11 +208,12 @@ async def test_closing_and_reopening(
     deadline = (await create(client, admin_header, "/loss_reasons", name="Prazo"))["id"]
     path = f"/leads/{(await create(client, user_header, '/leads', **body))['id']}"
 
-    # lê do GET: o SQLite perde o fuso, e a resposta do PATCH que calculou a data ainda o tem
     async def edit(**changes) -> tuple[str | None, int | None]:
         updated = await client.patch(path, headers=user_header, json=changes)
         assert updated.status_code == 200, updated.text
-        lead = (await client.get(path, headers=user_header)).json()
+        lead = updated.json()
+        # a API calcula closed_at: a resposta tem de ser igual ao que ficou no banco
+        assert (await client.get(path, headers=user_header)).json() == lead
         return lead["closed_at"], lead["loss_reason_id"]
 
     # joga o fechamento para trás: data igual depois disso é data que não foi mexida

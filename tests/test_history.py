@@ -145,8 +145,6 @@ async def test_lead_timeline(
             "closed_at": closed_at,
         }
 
-    # relida do SQLite, a data perde o fuso: tests/test_postgres.py prova que ela volta igual
-    reread = lost_at.removesuffix("Z")
     start = {"price": "1500.00", "contact": named(ana), "responsible_user": named(admin)}
     assert await history(client, user_header, f"?lead_id={lead['id']}") == [
         line(admin, type, before, after, lead_id=lead["id"])
@@ -160,8 +158,8 @@ async def test_lead_timeline(
             ),
             ("contact_changed", {"contact": named(ana)}, {"contact": named(bia)}),
             ("stage_changed", at(sales, new, None, None), at(sales, lost, cost, lost_at)),
-            ("stage_changed", at(sales, lost, cost, reread), at(sales, lost, delay, reread)),
-            ("stage_changed", at(sales, lost, delay, reread), at(support, entry, None, None)),
+            ("stage_changed", at(sales, lost, cost, lost_at), at(sales, lost, delay, lost_at)),
+            ("stage_changed", at(sales, lost, delay, lost_at), at(support, entry, None, None)),
             ("stage_changed", at(support, entry, None, None), at(sales, won, None, won_at)),
             ("price_changed", {"price": "2000.00"}, {"price": None}),
             (
@@ -217,13 +215,13 @@ async def test_task_timeline(
         ({"text": "Ligar cedo"}, []),
         ({"type": "meeting"}, []),
         ({"responsible_user_id": user["id"], **place}, []),
-        # relida do SQLite, a data perde o fuso: tests/test_postgres.py prova que ela volta igual
+        ({"due_at": "2027-01-01T09:00:00-03:00"}, []),
         (
             {"due_at": "2027-01-02T12:00:00Z"},
             [
                 (
                     "task_changed",
-                    {"due_at": "2027-01-01T12:00:00"},
+                    {"due_at": "2027-01-01T12:00:00Z"},
                     {"due_at": "2027-01-02T12:00:00Z"},
                 )
             ],
@@ -244,7 +242,7 @@ async def test_task_timeline(
             [
                 (
                     "task_changed",
-                    {"due_at": "2027-01-02T12:00:00", **of_admin},
+                    {"due_at": "2027-01-02T12:00:00Z", **of_admin},
                     {"due_at": "2027-01-03T12:00:00Z", **of_user},
                 ),
                 ("task_completed", {}, {"type": "meeting", "result": "Fechou"}),
@@ -259,7 +257,7 @@ async def test_task_timeline(
         assert await timeline() == events, changes
 
     assert (await client.delete(path, headers=admin_header)).status_code == 204
-    before = {"type": "meeting", "text": "Ligar cedo", "due_at": "2027-01-03T12:00:00", **of_user}
+    before = {"type": "meeting", "text": "Ligar cedo", "due_at": "2027-01-03T12:00:00Z", **of_user}
     before |= {"is_completed": True, "result": "Fechou"}
     events.append(line(admin, "task_deleted", before, {}, record=record, **place))
     assert await timeline() == events

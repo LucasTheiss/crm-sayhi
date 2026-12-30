@@ -28,6 +28,7 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
+      # no CI, a suíte inteira roda em Postgres: fixture `engine`, em tests/conftest.py
       - run: uv run pytest
       - run: uv run alembic upgrade head
       - run: uv run alembic check

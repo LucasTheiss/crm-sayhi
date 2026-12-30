@@ -1,11 +1,17 @@
 import os
-from collections.abc import AsyncIterator, Iterator
+import subprocess
+import sys
+from collections.abc import AsyncIterator, Callable, Iterator
+from datetime import UTC
 
 import pytest
+from docker.errors import DockerException
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import DateTime, Engine, create_engine, event, text
+from sqlalchemy.dialects import sqlite
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
+from testcontainers.community.postgres import PostgresContainer
 
 # antes de importar app: o teste não depende do .env de quem roda
 os.environ["JWT_SECRET"] = "segredo-somente-para-os-testes-automatizados"
@@ -17,13 +23,56 @@ from app.modules import Company
 from app.modules.users.model import User
 
 
+@pytest.fixture(scope="session")
+def migrated() -> Iterator[Engine]:
+    try:
+        container = PostgresContainer("postgres:16", driver="psycopg")
+        # o padrão é 1 s: aqui cada rodada com deadlock esperaria à toa. Sem fsync, esvaziar as
+        # tabelas entre um teste e outro não espera o disco
+        container.with_command("postgres -c deadlock_timeout=100ms -c fsync=off")
+    except DockerException:
+        if os.environ.get("CI"):
+            raise
+        pytest.skip("precisa do Docker ligado")
+    with container:
+        url = container.get_connection_url()
+        # processo à parte: o alembic lê a URL do ambiente e troca a configuração de log
+        subprocess.run(
+            [sys.executable, "-m", "alembic", "upgrade", "head"],
+            env={**os.environ, "DATABASE_URL": url},
+            check=True,
+        )
+        engine = create_engine(url)
+        yield engine
+        engine.dispose()
+
+
 @pytest.fixture
-def engine() -> Iterator[Engine]:
+def postgres(migrated: Engine) -> Iterator[Engine]:
+    yield migrated
+    with migrated.begin() as connection:
+        tables = ", ".join(Base.metadata.tables)
+        connection.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+
+
+# o SQLite guarda a data sem o fuso: aqui ela volta em UTC, como do Postgres
+class UtcDateTime(sqlite.DATETIME):
+    def result_processor(self, *args) -> Callable:
+        parse = super().result_processor(*args)
+        return lambda value: value and parse(value).replace(tzinfo=UTC)
+
+
+@pytest.fixture
+def engine(request: pytest.FixtureRequest) -> Iterator[Engine]:
+    if os.environ.get("CI"):  # o GitHub define; aqui, `CI=1` repete o que ele faz
+        yield request.getfixturevalue("postgres")
+        return
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
+    engine.dialect.colspecs = {**engine.dialect.colspecs, DateTime: UtcDateTime}
     # SQLite ignora FK por padrão, Postgres não
     event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA foreign_keys=ON"))
     Base.metadata.create_all(engine)

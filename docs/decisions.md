@@ -198,6 +198,9 @@ Os números são de 2026-12-24, e os de funil, lead, tarefa, histórico e campo 
 
 Pergunte antes de escolher.
 
+- **Ordem dos cards dentro da etapa.** Hoje, o lead mais novo primeiro. **Recomendado:** ordem livre, em que o card fica onde a pessoa soltar. Cada lead tem um responsável só, então um vendedor não desfaz a ordem do outro, que era o motivo contra. Pede uma coluna de posição em `leads`. Lead novo, ou movido sem posição (pelo n8n, por exemplo), entra no topo. Custo: a ordem é uma só para a empresa, e o vendedor vê a que o gerente arrumar. Trava a rota do quadro.
+- **Campo opcional em branco.** `""` no telefone do contato é gravado como está; em e-mail, resultado de tarefa e campo personalizado, dá 422. **Recomendado:** em todos, gravar como sem valor (`null`). Formulário e n8n mandam `""` quando a pessoa não preenche, e recusar perderia o contato inteiro por causa de um campo opcional. Custo: a resposta volta diferente do que foi enviado.
+- **Nome do lead e do contato nas listas.** `GET /tasks` devolve só os ids de lead e contato, e `GET /leads`, só o do contato: a tela faria uma chamada por linha. **Recomendado:** as listas trazem também `lead_name` e `contact_name`, como `history` já faz com `author_name`. Só esses: responsável, etapa e funil são poucos, e a tela carrega uma vez. Custo: uma leitura a mais por linha, também para a integração que só quer os ids.
 - **Suíte inteira em Postgres no CI.** **Recomendado:** sim. Os 78 testes que hoje rodam em SQLite passaram em Postgres sem mudar nada, e o CI já sobe o container. Custa uns 15 s por execução. Na máquina de cada um, continua o SQLite.
 - Cor da marca (`--primary` fica neutro) e tema padrão, claro ou escuro.
 - Como o frontend é servido em produção e quem atende `/api`. Com proxy na frente, o uvicorn precisa de `--forwarded-allow-ips`; sem isso todos chegam com o mesmo IP, dividem o limite geral, e a API inteira responde 429 para todo mundo. Resolver antes do primeiro deploy.

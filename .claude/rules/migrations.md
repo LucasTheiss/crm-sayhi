@@ -48,7 +48,7 @@ type: Mapped[TaskType] = mapped_column(  # class TaskType(StrEnum), em enums.py
 1. `docker compose up -d db` e `uv run alembic upgrade head`.
 2. `uv run alembic revision --autogenerate -m "tags"`. Sem Docker, escreva à mão no formato da última e avise no resumo que não foi aplicada.
 3. Corrija o arquivo gerado:
-   - Tipo igual ao do model: `postgresql.JSONB()` e não `sa.JSON()`, `sa.DateTime(timezone=True)`. Nenhum teste pega a diferença.
+   - Tipo igual ao do model: `postgresql.JSONB()` e não `sa.JSON()`, `sa.DateTime(timezone=True)`. `alembic check` acusa a diferença.
    - Constraint com nome `None` ganha nome (`fk_tags_company_id`, `uq_...`, `ck_...`); sem nome, o downgrade quebra.
    - FK do pai antes da do filho (`pipeline_id`, depois `stage_id`): o Postgres confere na ordem de criação, e ao contrário criar o registro enquanto alguém exclui o pai dá deadlock.
    - Coluna obrigatória em tabela que já existe precisa de `server_default`, ou de três passos: nullable, preencher, `NOT NULL`. Só dispensa se nenhuma rota gravou na tabela.

@@ -68,12 +68,12 @@ Os números são de 2026-12-24, os de funil, lead, tarefa, histórico e campo pe
 - **Custo:** página funda é lenta, porque o banco lê e descarta o que pulou: 0,04 ms no começo, 4 ms no item 10 mil, 44 ms no 100 mil. Registro criado ou excluído entre uma página e outra faz linha repetir ou sumir.
 - **Rever quando:** a lista for rolagem sem fim. `history` já nasce com cursor: cresce sempre e recebe linha no topo o tempo todo.
 
-### Testes em SQLite, e em Postgres só o que o SQLite não prova
+### Testes em SQLite na máquina, e tudo em Postgres no CI
 
-- **Em vez de:** tudo em Postgres, como previa o `stack.txt`.
-- **Motivo:** rodam em qualquer máquina, sem Docker. Velocidade pesa pouco: os mesmos 78 testes somaram 34 s em SQLite e uns 50 s em Postgres, mais 8 s para subir o container.
-- **Custo:** o que só o Postgres mostra passa em silêncio até alguém escrever o teste em `tests/test_postgres.py`. Já escaparam assim id grande demais, `\u0000`, deadlock ao excluir usuário e edição simultânea, todos com 500.
-- **Rever quando:** agora. Em aberto recomenda a suíte inteira em Postgres no CI.
+- **Em vez de:** tudo em Postgres também na máquina, como previa o `stack.txt`, ou só `tests/test_postgres.py` em Postgres, como era antes.
+- **Motivo:** na máquina de cada um, os testes rodam em SQLite, sem Docker, e `tests/test_postgres.py` cobre o que só o Postgres mostra. Sozinho, esse arquivo não basta: id grande demais, `\u0000`, deadlock ao excluir usuário e edição simultânea escaparam até alguém escrever o teste, todos com 500. No CI, a suíte inteira roda em Postgres, com as migrations aplicadas; aqui, `CI=1 uv run pytest` faz o mesmo. Velocidade pesa pouco: em 2026-12-30, os 303 testes levaram 188 s em SQLite (com a parte de Postgres) e 204 s com tudo em Postgres, no mesmo notebook.
+- **Custo:** erro que só o Postgres mostra, fora de `tests/test_postgres.py`, aparece só depois do push.
+- **Rever quando:** o CI acusar com frequência erro que passou na máquina. Aí o Docker vira obrigatório, e tudo roda em Postgres também aqui.
 
 ### `Lead` é o negócio e `Contact` é a pessoa, como no Kommo
 
@@ -191,7 +191,7 @@ Os números são de 2026-12-24, os de funil, lead, tarefa, histórico e campo pe
 
 | Convenção | Motivo | Custo aceito |
 |---|---|---|
-| Data e hora com fuso, `DateTime(timezone=True)` *(proposta)* | Guarda o instante, e cada navegador mostra a hora local. Sem fuso no JSON, o JavaScript lê o horário como local: 12:00 em UTC apareceria como 12:00 no Brasil, e não 9:00 | Data sem hora, como aniversário, não cabe: use `Date`. O SQLite perde o fuso, então teste que depende dele vai em Postgres |
+| Data e hora com fuso, `DateTime(timezone=True)` *(proposta)* | Guarda o instante, e cada navegador mostra a hora local. Sem fuso no JSON, o JavaScript lê o horário como local: 12:00 em UTC apareceria como 12:00 no Brasil, e não 9:00 | Data sem hora, como aniversário, não cabe: use `Date` |
 | Enum é texto com CHECK e grava o valor (`call`) *(proposta)* | No enum nativo do Postgres não se remove valor, e o novo não pode ser usado na transação que o cria. Com CHECK, muda tudo numa migration, e SQL, API e tela falam a mesma palavra | Ocupa mais espaço que o nativo, e trocar o CHECK relê a tabela inteira |
 | Um nome só por módulo na pasta, na rota, na feature e na chave do TanStack: `loss_reasons` *(proposta)* | Uma busca mostra banco, API e tela de uma vez, e renomear não deixa parte para trás | URL com sublinhado, quando o costume é hífen |
 | Deadlock responde 409, mandando tentar de novo *(proposta)* | O Postgres desfaz um dos pedidos por inteiro, então repetir resolve, e com 500 a tela não saberia dizer isso. Evitar todo deadlock pediria travar tudo na mesma ordem em cada rota | Quem chama a API trata esse 409 também em rota que não grava nome nem FK |
@@ -208,7 +208,6 @@ Pergunte antes de escolher.
 
 - **Ordem dos cards dentro da etapa.** Hoje, o lead mais novo primeiro. **Recomendado:** ordem livre, em que o card fica onde a pessoa soltar. Cada lead tem um responsável só, então um vendedor não desfaz a ordem do outro, que era o motivo contra. Pede uma coluna de posição em `leads`. Lead novo, ou movido sem posição (pelo n8n, por exemplo), entra no topo. Custo: a ordem é uma só para a empresa, e o vendedor vê a que o gerente arrumar. Trava a rota do quadro.
 - **Nome do lead e do contato nas listas.** `GET /tasks` devolve só os ids de lead e contato, e `GET /leads`, só o do contato: a tela faria uma chamada por linha. **Recomendado:** as listas trazem também `lead_name` e `contact_name`, como `history` já faz com `author_name`. Só esses: responsável, etapa e funil são poucos, e a tela carrega uma vez. Custo: uma leitura a mais por linha, também para a integração que só quer os ids.
-- **Suíte inteira em Postgres no CI.** **Recomendado:** sim. Os 78 testes que hoje rodam em SQLite passaram em Postgres sem mudar nada, e o CI já sobe o container. Custa uns 15 s por execução. Na máquina de cada um, continua o SQLite.
 - Cor da marca (`--primary` fica neutro) e tema padrão, claro ou escuro.
 - Como o frontend é servido em produção e quem atende `/api`. Com proxy na frente, o uvicorn precisa de `--forwarded-allow-ips`; sem isso todos chegam com o mesmo IP, dividem o limite geral, e a API inteira responde 429 para todo mundo. Resolver antes do primeiro deploy.
 

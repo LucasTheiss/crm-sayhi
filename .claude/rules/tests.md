@@ -9,11 +9,11 @@ Teste pela API, com `client`. Use `db` só para montar o que ainda não tem rota
 
 | Fixture | Entrega |
 |---|---|
-| `client` | API com SQLite novo por teste, 1 superadmin e 1 empresa |
+| `client` | API com banco novo por teste, 1 superadmin e 1 empresa |
 | `superadmin_header`, `admin_header`, `user_header` | `Authorization` de cada papel; admin e user são de `test_company` |
 | `test_company`, `other_company` | Empresa deles e uma de fora |
 | `db` | `Session` do mesmo banco |
-| `engine` | O banco por trás das outras. `tests/test_postgres.py` troca por um Postgres 16 com as migrations aplicadas |
+| `engine` | O banco por trás das outras: SQLite ou, em `tests/test_postgres.py` e no CI, Postgres 16 com as migrations aplicadas |
 
 ## Todo módulo cobre
 
@@ -31,6 +31,6 @@ Laço com vários casos leva o caso no assert: `assert r.status_code == 422, pay
 
 Rodar um: `uv run pytest tests/test_users.py -k nome`. Cobertura: `uv run pytest --cov`.
 
-SQLite perde o fuso das datas (relida, ela volta sem `Z`: veja `reread` em `tests/test_tasks.py`), não trava linha, aceita id enorme, só conhece ASCII no `lower` e não tem as funções do Postgres. O que depender disso vai em `tests/test_postgres.py`, com as mesmas fixtures. Pede Docker ligado: sem ele os testes desse arquivo são pulados, e isso vai no resumo.
+SQLite não trava linha, aceita id enorme, só conhece ASCII no `lower` e não tem as funções do Postgres. O que depender disso vai em `tests/test_postgres.py`, com as mesmas fixtures. Pede Docker ligado: sem ele os testes desse arquivo são pulados, e isso vai no resumo. Os outros arquivos rodam em SQLite aqui e em Postgres no CI; para rodar tudo em Postgres aqui, `CI=1 uv run pytest`.
 
 Dois pedidos ao mesmo tempo: `asyncio.gather` em `tests/test_postgres.py`, repetido, porque quem chega primeiro varia. Se a falha não aparece em toda rodada, abra a transação rival no `db` e faça o commit dela só com o pedido já esperando: `patch_before_commit`, no mesmo arquivo, que também faz POST e DELETE. Num deadlock, `SET LOCAL deadlock_timeout = '10s'` no `db` faz quem desiste ser sempre o pedido. Confira também o texto do 409, porque deadlock responde 409 com outro texto. As fixtures trocam o `get_db`, então teste da fila de conexão usa `real_get_db`, no mesmo arquivo.

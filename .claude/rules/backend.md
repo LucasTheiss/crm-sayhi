@@ -13,6 +13,7 @@ Módulo completo para copiar: `app/modules/tags/`, com `tests/test_tags.py`. Nã
 - `def`, nunca `async def`: a `Session` é síncrona e travaria o event loop.
 - `controller = APIRouter()`, registrado em `app/main.py`. `prefix` e `tags` são o nome do módulo sem mudança: `/loss_reasons`.
 - Toda rota recebe o usuário por `Annotated[User, Depends(...)]`: `get_current_user`, `require_admin` ou `require_superadmin`. Use `_` se ele só protege a rota.
+- Banco só por `Depends(get_db)`: ele dá a vez na fila das 15 conexões. `SessionLocal()` aberta à mão fura a fila e pode parar a API.
 - Retorne o model; `response_model` converte. POST 201, DELETE 204.
 - Caminho fixo (`/me`) vem antes de `/{id}`.
 
@@ -85,6 +86,7 @@ O evento é gravado sozinho, no commit da mudança: `app/modules/history/service
 - Model novo entra em `EVENTS`, nesse arquivo, ou na lista dos que ficam de fora, em `tests/test_history.py`. Configuração da empresa é uma linha: `Model: _configuration(Model)`. Em `User`, nunca: levaria o e-mail e o hash da senha.
 - PATCH e DELETE dessas tabelas usam `lock=True`: o valor de antes sai do que foi lido.
 - Trave o usuário antes dos links dele (`user_tokens`): ao contrário, editar a conta enquanto usam um link dá deadlock.
+- Trave o funil antes da etapa, como `DELETE /pipelines`: ao contrário, excluir os dois juntos dá deadlock.
 - `update()` e `delete()` em massa e `ON DELETE CASCADE` passam por fora: grave o evento à mão.
 
 ## Campos personalizados

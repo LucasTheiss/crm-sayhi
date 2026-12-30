@@ -81,8 +81,9 @@ Rota chama helper de `core` e model direto. Sem repository e sem classe de servi
 
 O evento é gravado sozinho, no commit da mudança: `app/modules/history/service.py` ouve a sessão.
 
-- Model novo entra em `EVENTS`, nesse arquivo, ou na lista dos que ficam de fora, em `tests/test_history.py`. Configuração da empresa é uma linha: `Model: _configuration(Model)`.
+- Model novo entra em `EVENTS`, nesse arquivo, ou na lista dos que ficam de fora, em `tests/test_history.py`. Configuração da empresa é uma linha: `Model: _configuration(Model)`. Em `User`, nunca: levaria o e-mail e o hash da senha.
 - PATCH e DELETE dessas tabelas usam `lock=True`: o valor de antes sai do que foi lido.
+- Trave o usuário antes dos links dele (`user_tokens`): ao contrário, editar a conta enquanto usam um link dá deadlock.
 - `update()` e `delete()` em massa e `ON DELETE CASCADE` passam por fora: grave o evento à mão.
 
 ## Campos personalizados

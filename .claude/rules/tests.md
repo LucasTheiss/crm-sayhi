@@ -24,7 +24,7 @@ Teste pela API, com `client`. Use `db` só para montar o que ainda não tem rota
 - Limites dos campos: 422 em POST e PATCH.
 - Duplicado: 409. Exclusão com dependente: 409, ou leva junto, conforme Regras em `docs/database.md`.
 
-Para testar exclusão de usuário, crie um que não fez nada: autor de evento do histórico não sai.
+Para testar exclusão de usuário, crie um que não fez nada: autor de evento do histórico não sai. `admin_header` e `user_header` criam o usuário pela API, então `/history/company` já começa com esses eventos: guarde a lista antes e compare com `[*before, ...]`.
 
 Laço com vários casos leva o caso no assert: `assert r.status_code == 422, payload`.
 

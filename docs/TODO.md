@@ -8,7 +8,6 @@
 ## frontend
 
 - Criar as telas dos links de e-mail: `/reset-password` e `/confirm-email` (esta exige login). O token vem depois do `#` (`location.hash`), para não ir ao servidor nem ao log dele. Até lá o link abre uma página sem formulário.
-- Ao fazer a tela do funil, decidir como os cards recebem os nomes e as tags: `GET /leads` devolve só os ids de contato, responsável e etapa, e as tags pedem uma chamada por lead.
 
 ## agentes
 

@@ -89,6 +89,20 @@ Os números são de 2026-12-24, e os de funil, lead, tarefa, histórico e campo 
 - **Custo:** o banco não garante tipo nem obrigatoriedade. O índice GIN acha valor igual, não faixa (`maior que 1000`). O índice ocupa espaço mesmo sem valor nenhum: 4,5 MB nos 300 mil contatos.
 - **Rever quando:** filtrar por faixa virar rotina: índice próprio para aquele campo.
 
+### Sessão do navegador em cookie `HttpOnly`
+
+- **Em vez de:** token em `localStorage`, enviado pela própria tela.
+- **Motivo:** qualquer script da página lê o `localStorage`, e com o token entra de outra máquina por até 12 horas. O React barra script escondido em texto, como o nome de um lead, mas não uma biblioteca npm comprometida. O cookie `HttpOnly` nenhum script lê: o malicioso só age enquanto a aba está aberta. A [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html) também recomenda não guardar sessão em `localStorage`.
+- **Custo:** o navegador manda o cookie sozinho, até em pedido disparado por outro site. Por isso ele é `SameSite=Strict`, e a API só grava com cookie quando o `Origin` é o de `APP_URL`: com o endereço errado nessa variável, toda gravação é recusada. A tela não enxerga a sessão: pergunta a `GET /users/me` se há alguém logado, e sair vira uma rota. Exige HTTPS, e tela e API no mesmo endereço. Integração, como o n8n, continua com o token no cabeçalho.
+- **Rever quando:** tela e API precisarem de endereços diferentes.
+
+### O quadro do funil tem rota própria, na mesma API
+
+- **Em vez de:** um backend for frontend, em serviço separado, ou `GET /leads` devolver tudo.
+- **Motivo:** o quadro precisa de contato, responsável, tags, próxima tarefa e total por etapa. Pelas rotas de cadastro são dezenas de chamadas, uma por lead só para as tags, e o escritório inteiro divide o limite de 3.000 por IP a cada 15 minutos. Um serviço separado faria essas mesmas chamadas, a 1,3 ms cada, para juntar o que o banco junta em 0,21 ms. E em `GET /leads`, a integração que só quer a lista pagaria por tudo isso.
+- **Custo:** é uma rota que só serve a uma tela: mudou o card, muda a API.
+- **Rever quando:** houver outro front, como um aplicativo, ou dado vindo de outro sistema.
+
 ### Usuário desligado é desativado, não excluído
 
 - **Em vez de:** excluir e deixar os registros sem responsável.
@@ -118,6 +132,7 @@ Os números são de 2026-12-24, e os de funil, lead, tarefa, histórico e campo 
 | `price` é nulo até alguém informar o valor | Quando o lead entra, quase nunca se sabe. Zero se confundiria com grátis e puxaria a média para baixo; obrigatório faria digitar qualquer número, que entra na soma como verdade. `SUM` e `AVG` ignoram nulo | A tela trata lead com e sem valor, e a soma da etapa não mostra quantos ficaram de fora |
 | Excluir contato que tem lead é recusado (409) | Deixar o lead sem contato apagaria com quem foi a venda, sem volta. Apagar os leads junto sumiria com receita já fechada, num clique | Pedido de exclusão (LGPD) exige antes trocar o contato dos negócios ou apagá-los |
 | Dentro da etapa, o lead mais novo vem primeiro, pelo `id`, que não empata | Ordem previsível, sem gravar nada a mais. Posição livre pediria uma coluna e uma gravação por arrasto, numa ordem só para a empresa: um vendedor desfaz a do outro. Por `updated_at`, lead em plena conversa pareceria parado, porque comentário e tarefa não mexem nessa data | O vendedor não prioriza arrastando dentro da etapa. Rever se pedirem: a coluna entra depois, preenchida pela ordem de criação |
+| O quadro do funil vem numa chamada: as etapas, com quantidade e soma, e os 20 primeiros cards de cada uma, com nome, valor, contato, responsável, tags e próxima tarefa. Rolar a coluna busca os 20 seguintes ao último card visto. Filtra por responsável e por uma tag, e os totais acompanham *(filtros e tamanho da página são proposta)* | O vendedor trabalha nos leads dele, e sem filtro a tag só enfeita. Com número de página, arrastar um card faria outro se repetir ou sumir da lista | Sem busca por texto, período nem escolha de ordem: achar um lead é trabalho da busca, e período, de relatório. `Ganho` e `Perdido` somam desde sempre |
 | A lista de contatos vem do mais novo para o mais antigo, pelo `id` | Quem acabou de cadastrar vê o contato no topo; na ordem contrária, ele caía na última página. Por nome, sumiria no meio da lista | Contato criado enquanto alguém passa as páginas empurra a lista, e a última linha de uma página se repete na seguinte. Empresa grande sem cadastro recente espera o banco passar pelos contatos mais novos das outras: 27 ms com 200 mil deles |
 | A busca de contatos alcança nome, telefone e e-mail; a de leads, o nome do lead e o do contato. Ignora acento e maiúscula, e o telefone é achado pelos números | Quem atende tem na mão um número ou um nome incompleto: só pelo nome, não acha quem está ligando. Telefone é texto livre, e comparar só os números acha o mesmo contato escrito de outro jeito. Sem busca, escolher o contato de um lead seria rolar a lista inteira | Pede índice próprio, que pesa em cada cadastro de contato. Campo personalizado, comentário e tarefa ficam fora da busca |
 | Editar lead trava a linha antes de calcular `closed_at` e motivo, com `FOR NO KEY UPDATE` *(proposta)* | Sem trava, um pedido que fecha e outro que move ao mesmo tempo deixam o lead aberto, com data e motivo. `FOR UPDATE` barraria também quem só confere a FK: mover o lead enquanto alguém exclui o funil deu deadlock em 39 de 40 rodadas, contra 0 de 225 | Dois PATCH no mesmo lead passam um de cada vez |
@@ -182,7 +197,6 @@ Os números são de 2026-12-24, e os de funil, lead, tarefa, histórico e campo 
 
 Pergunte antes de escolher.
 
-- **Onde o navegador guarda o token.** A receita de telas usa `localStorage`: é imune a CSRF, mas qualquer script da página lê o token e o usa de outra máquina por até 12 horas, e a [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html) recomenda não guardar sessão ali. **Recomendado:** cookie `HttpOnly` com `SameSite`, que o script não lê. Custa mudar o login e `get_current_user`, criar a rota de sair e cuidar do CSRF. É mais barato agora: nenhuma tela usa o token ainda.
 - **Suíte inteira em Postgres no CI.** **Recomendado:** sim. Os 78 testes que hoje rodam em SQLite passaram em Postgres sem mudar nada, e o CI já sobe o container. Custa uns 15 s por execução. Na máquina de cada um, continua o SQLite.
 - Cor da marca (`--primary` fica neutro) e tema padrão, claro ou escuro.
 - Como o frontend é servido em produção e quem atende `/api`. Com proxy na frente, o uvicorn precisa de `--forwarded-allow-ips`; sem isso todos chegam com o mesmo IP, dividem o limite geral, e a API inteira responde 429 para todo mundo. Resolver antes do primeiro deploy.

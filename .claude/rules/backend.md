@@ -16,6 +16,7 @@ Módulo completo para copiar: `app/modules/tags/`, com `tests/test_tags.py`. Nã
 - Banco só por `Depends(get_db)`: ele dá a vez na fila das 15 conexões. `SessionLocal()` aberta à mão fura a fila e pode parar a API.
 - Retorne o model; `response_model` converte. POST 201, DELETE 204.
 - Caminho fixo (`/me`) vem antes de `/{id}`.
+- PATCH em que cada papel muda campos diferentes: copie `_allowed_task_fields`, de `tasks`. Pedido que mistura permitido e proibido é 403 inteiro.
 
 ## Isolamento por empresa
 

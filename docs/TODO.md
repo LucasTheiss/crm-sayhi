@@ -4,7 +4,6 @@
 
 Nas correções, o teste falha antes e passa depois. Nos testes que faltam, o código está certo: quebre de propósito, veja o teste acusar e desfaça.
 
-- **Duas exclusões de etapa ao mesmo tempo deixam o funil sem etapa aberta** (`delete_pipeline_stage`, marcado com `shortcut:`): 24 de 25 tentativas. Travar o funil antes de contar levou a 0 de 25.
 - **Testes que faltam.** Hoje a suíte passa mesmo com cada um destes defeitos:
   - Excluir um funil grava no histórico as etapas de outra empresa (`read_cascaded_stages`). É o mais grave.
   - Pedir um link de e-mail derruba o link pendente do outro tipo (`revoke_tokens`).

@@ -484,17 +484,35 @@ async def test_user_changed_twice_at_the_same_time(
 
 
 @pytest.mark.asyncio
-async def test_stage_created_while_its_pipeline_is_deleted(
-    client: AsyncClient, db: Session, admin_header: dict
+@pytest.mark.parametrize("method", ["POST", "DELETE"])
+async def test_stage_created_or_deleted_while_its_pipeline_is_deleted(
+    client: AsyncClient, db: Session, admin_header: dict, method: str
 ) -> None:
     pipeline = await client.post("/pipelines", headers=admin_header, json={"name": "Vendas"})
-    pipeline_id = pipeline.json()["id"]
+    stage = {"pipeline_id": pipeline.json()["id"], "name": "Contato", "color": "#ff0000"}
+    created = await client.post("/pipeline_stages", headers=admin_header, json=stage)
+    path = "/pipeline_stages" if method == "POST" else f"/pipeline_stages/{created.json()['id']}"
     # a trava de DELETE /pipelines, que ainda vai ler as etapas
-    db.delete(db.get_one(Pipeline, pipeline_id, with_for_update={"key_share": True}))
-    stage = {"pipeline_id": pipeline_id, "name": "Contato", "color": "#ff0000"}
-    refused = await patch_before_commit(client, db, "/pipeline_stages", admin_header, stage, "POST")
-    # sem trava, a etapa entrava e podia sair com o funil sem deixar evento
+    db.delete(db.get_one(Pipeline, stage["pipeline_id"], with_for_update={"key_share": True}))
+    refused = await patch_before_commit(client, db, path, admin_header, stage, method)
+    # sem trava, a etapa nova entrava e podia sair com o funil sem deixar evento. Ao excluir, travar
+    # a etapa antes do funil dá deadlock
     assert refused.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_last_two_open_stages_deleted_at_the_same_time(
+    client: AsyncClient, admin_header: dict
+) -> None:
+    for _ in range(5):
+        lead, (first, second, *_) = await create_lead(client, admin_header)
+        await client.delete(f"/leads/{lead['id']}", headers=admin_header)
+        answers = await asyncio.gather(
+            client.delete(f"/pipeline_stages/{first}", headers=admin_header),
+            client.delete(f"/pipeline_stages/{second}", headers=admin_header),
+        )
+        # sem travar o funil, cada um contava as duas, e as duas saíam
+        assert sorted(answer.status_code for answer in answers) == [204, 400]
 
 
 # a tarefa trava antes, e o evento dela espera o lead que está sendo excluído

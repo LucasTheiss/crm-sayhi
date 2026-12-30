@@ -116,12 +116,15 @@ def delete_pipeline_stage(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(require_admin)],
 ) -> None:
+    # trava o funil antes de contar, senão dois pedidos juntos excluem as duas últimas abertas; e
+    # antes da etapa, como DELETE /pipelines, senão os dois dão deadlock
+    pipeline_id = _get_stage(db, current, stage_id).pipeline_id
+    get_or_404(db, Pipeline, pipeline_id, lock=True)
     stage = _get_stage(db, current, stage_id, lock=True)
     if stage.type != StageType.OPEN:
         raise HTTPException(
             status_code=400, detail="As etapas de ganho e de perda não podem ser excluídas"
         )
-    # shortcut: dois pedidos juntos apagam as duas últimas abertas, travar as etapas se ocorrer
     open_stages = select(func.count()).where(
         PipelineStage.pipeline_id == stage.pipeline_id, PipelineStage.type == StageType.OPEN
     )

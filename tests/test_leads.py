@@ -148,7 +148,7 @@ async def test_new_lead_goes_to_the_stage_or_to_the_first_open_one_of_the_pipeli
         refused = await client.post("/leads", headers=user_header, json={**by_pipeline, **wrong})
         assert refused.status_code == 422, wrong
 
-    # pela API só sobra funil assim se dois pedidos juntos excluírem as duas últimas abertas
+    # a API não deixa sobrar funil assim, só quem grava por fora dela
     empty = await create_pipeline(client, admin_header)
     db.execute(text(f"DELETE FROM pipeline_stages WHERE id IN ({empty.new}, {empty.contacted})"))
     db.commit()

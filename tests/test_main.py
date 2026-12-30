@@ -6,6 +6,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.core.auth import SESSION_COOKIE
+from app.core.config import settings
 from app.core.database import Base
 from app.main import app
 from app.modules import Company, User
@@ -31,6 +33,23 @@ async def test_deactivated_user_is_refused_by_every_route(
             url = re.sub(r"\{\w+\}", "1", path)
             refused = await client.request(method, url, headers=user_header, json={})
             assert refused.status_code == 401, (method, path)
+
+
+@pytest.mark.asyncio
+async def test_no_route_writes_with_the_cookie_from_another_origin(
+    client: AsyncClient, superadmin_header: dict
+) -> None:
+    token = superadmin_header["Authorization"].removeprefix("Bearer ")
+    headers = {"Cookie": f"{SESSION_COOKIE}={token}", "Origin": "https://nicho.sayhi.com.br"}
+
+    paths = app.openapi()["paths"]
+    for path in paths.keys() - PUBLIC:
+        # GET fica de fora porque não grava: a fixture `client` confere
+        for method in paths[path].keys() - {"get"}:
+            url = re.sub(r"\{\w+\}", "1", path)
+            refused = await client.request(method, url, headers=headers, json={})
+            assert refused.status_code == 403, (method, path)
+            assert settings.app_url in refused.json()["detail"], (method, path)
 
 
 # texto diferente contaria que o id existe em outra empresa

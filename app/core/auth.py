@@ -3,7 +3,7 @@ from hashlib import sha256
 from typing import Annotated
 
 import jwt
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -13,6 +13,8 @@ from app.modules.users.model import User
 
 _bearer = HTTPBearer(auto_error=False)
 TOKEN_TTL = timedelta(hours=12)
+# com __Host-, o navegador não deixa um subdomínio irmão gravar outro cookie de mesmo nome
+SESSION_COOKIE = "__Host-session"
 
 
 def _password_mark(user: User) -> str:
@@ -30,16 +32,34 @@ def access_token(user: User) -> str:
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
+# request.cookies apara o nome: "\xa0__Host-session", que o irmão consegue gravar, viraria o nosso
+def _session_token(request: Request) -> str | None:
+    pairs = (pair.partition("=") for pair in request.headers.get("cookie", "").split("; "))
+    return next((value for name, _, value in pairs if name == SESSION_COOKIE), None)
+
+
 def get_current_user(
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
     db: Annotated[Session, Depends(get_db)],
 ) -> User:
     # shortcut: token only proves the user exists, add roles when profiles differ.
-    if credentials is None:
+    # integração manda o token no cabeçalho, e o cookie nem é lido; o navegador só manda o cookie
+    token = credentials.credentials if credentials else _session_token(request)
+    if token is None:
         raise HTTPException(status_code=401, detail="Não autenticado")
+    # o cookie vai sozinho, até em pedido disparado por outro site: com ele, só a nossa tela grava
+    if (
+        credentials is None
+        and request.method != "GET"
+        and request.headers.get("origin") != settings.app_url
+    ):
+        raise HTTPException(
+            status_code=403, detail=f"Gravação recusada, abra o CRM por {settings.app_url}"
+        )
     try:
         payload = jwt.decode(
-            credentials.credentials,
+            token,
             settings.jwt_secret,
             algorithms=[settings.jwt_algorithm],
             options={"require": ["exp"]},

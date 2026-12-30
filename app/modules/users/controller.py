@@ -1,10 +1,12 @@
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.auth import (
+    SESSION_COOKIE,
+    TOKEN_TTL,
     access_token,
     assert_company_access,
     get_current_user,
@@ -80,7 +82,12 @@ def create_user(
     response_model=TokenView,
     dependencies=[limit_by_ip("login", 100)],  # uma senha testada em muitas contas
 )
-def login(body: LoginBody, request: Request, db: Annotated[Session, Depends(get_db)]) -> TokenView:
+def login(
+    body: LoginBody,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+) -> TokenView:
     # muitas senhas numa conta
     check_rate_limit(f"login:{client_ip(request)}:{body.email}", 10)
     user = db.scalar(select(User).where(User.email == body.email))
@@ -89,7 +96,23 @@ def login(body: LoginBody, request: Request, db: Annotated[Session, Depends(get_
     if not user.verify_password(body.password):
         raise HTTPException(status_code=401, detail="E-mail ou senha inválidos")
     assert_active(user)  # depois da senha: quem erra não descobre que a conta existe
-    return TokenView(access_token=access_token(user))
+    token = access_token(user)
+    response.headers["Cache-Control"] = "no-store"  # o token também vai no corpo
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=int(TOKEN_TTL.total_seconds()),
+        httponly=True,  # nenhum script lê
+        secure=True,  # só em HTTPS (e em localhost)
+        samesite="strict",  # não vai em pedido de outro site
+    )
+    return TokenView(access_token=token)
+
+
+@controller.post("/logout", status_code=204)
+def logout(response: Response, _: Annotated[User, Depends(get_current_user)]) -> None:
+    # sem Secure, o navegador recusa mexer num cookie __Host-, e a sessão seguiria aberta
+    response.delete_cookie(SESSION_COOKIE, secure=True)
 
 
 def _send_reset_link(db: Session, email: str) -> None:

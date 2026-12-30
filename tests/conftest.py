@@ -6,6 +6,7 @@ from datetime import UTC
 
 import pytest
 from docker.errors import DockerException
+from fastapi import Request
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import DateTime, Engine, create_engine, event, text
 from sqlalchemy.dialects import sqlite
@@ -97,8 +98,11 @@ def queries(engine: Engine) -> Iterator[list[str]]:
 async def client(engine: Engine) -> AsyncIterator[AsyncClient]:
     sessions = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
-    def override_get_db() -> Iterator[Session]:
+    def override_get_db(request: Request = None) -> Iterator[Session]:
         db = sessions()
+        # o cookie da sessão vale em GET vindo de qualquer lugar: um que gravasse abriria a porta
+        if request is not None and request.method == "GET":
+            event.listen(db, "before_commit", lambda _: pytest.fail("GET não pode gravar"))
         try:
             yield db
         finally:

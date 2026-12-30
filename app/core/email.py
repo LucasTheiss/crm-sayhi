@@ -9,6 +9,7 @@ logger = logging.getLogger(__name__)
 
 
 # Roda depois da resposta (BackgroundTasks): falha vai para o log, sem o corpo, que leva o token.
+# shortcut: segura uma das 15 vagas do banco até enviar, tirar do pedido antes do primeiro deploy.
 def send_email(to: str, subject: str, body: str) -> None:
     if not settings.smtp_host:
         logger.error("E-mail não enviado: SMTP_HOST não configurado")

@@ -4,15 +4,21 @@ import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { AccountPage } from "@/features/users/AccountPage";
+import { ConfirmEmailPage } from "@/features/users/ConfirmEmailPage";
+import { ForgotPasswordPage } from "@/features/users/ForgotPasswordPage";
 import { LoginPage } from "@/features/users/LoginPage";
+import { ResetPasswordPage } from "@/features/users/ResetPasswordPage";
 
 export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route element={<AppShell />}>
         <Route path="/" element={<Navigate to="/account" replace />} />
         <Route path="/account" element={<AccountPage />} />
+        <Route path="/confirm-email" element={<ConfirmEmailPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

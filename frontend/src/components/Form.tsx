@@ -19,8 +19,10 @@ export type FormProps<Values extends FieldValues, Output, Result> = {
   schema: z.ZodType<Output, Values>;
   defaults: DefaultValues<Values>;
   save: UseMutationOptions<Result, Error, Output>;
+  onDone?: (result: Result) => void;
   submitLabel: string;
   pendingLabel?: string;
+  cancel?: ReactNode;
   children: ReactNode;
 };
 
@@ -28,8 +30,10 @@ export function Form<Values extends FieldValues, Output, Result>({
   schema,
   defaults,
   save,
+  onDone,
   submitLabel,
   pendingLabel = "Salvando…",
+  cancel,
   children,
 }: FormProps<Values, Output, Result>) {
   const queryClient = useQueryClient();
@@ -39,7 +43,7 @@ export function Form<Values extends FieldValues, Output, Result>({
   const submit = form.handleSubmit((values) => {
     // Enter segurado envia de novo antes de o botão mudar: seriam dois registros
     if (queryClient.isMutating({ mutationKey: save.mutationKey })) return;
-    mutation.mutate(values);
+    mutation.mutate(values, { onSuccess: onDone });
   });
 
   return (
@@ -48,9 +52,17 @@ export function Form<Values extends FieldValues, Output, Result>({
         <FieldGroup>
           {children}
           <FieldError>{mutation.error?.message}</FieldError>
-          <PendingButton type="submit" pending={mutation.isPending} pendingLabel={pendingLabel}>
-            {submitLabel}
-          </PendingButton>
+          <div className="flex justify-end gap-2">
+            {cancel}
+            <PendingButton
+              type="submit"
+              className="only:flex-1"
+              pending={mutation.isPending}
+              pendingLabel={pendingLabel}
+            >
+              {submitLabel}
+            </PendingButton>
+          </div>
         </FieldGroup>
       </form>
     </FormProvider>

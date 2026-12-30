@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { Navigate, useLocation, useSearchParams } from "react-router";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router";
 
 import { Form, TextField } from "@/components/Form";
+import { Button } from "@/components/ui/button";
 import { login, loginInput, type LoginInput, meQuery } from "@/features/users/api";
 import { AuthPage } from "@/features/users/AuthPage";
 import { internalPath } from "@/lib/internalPath";
@@ -27,6 +28,9 @@ export function LoginPage() {
         <TextField<LoginInput> name="email" label="E-mail" type="email" autoComplete="username" autoFocus />
         <TextField<LoginInput> name="password" label="Senha" type="password" autoComplete="current-password" />
       </Form>
+      <Button variant="link" asChild>
+        <Link to="/forgot-password">Esqueci minha senha</Link>
+      </Button>
     </AuthPage>
   );
 }

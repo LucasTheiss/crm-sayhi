@@ -31,6 +31,7 @@ export async function api<T>(
     method,
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(30_000), // servidor travado vira erro, e não espera sem fim
   }).catch((cause: unknown) => {
     throw new ApiError(0, "Sem conexão com o servidor. Confira a internet e tente de novo.", {
       cause,

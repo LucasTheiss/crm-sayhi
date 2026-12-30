@@ -15,7 +15,6 @@
 
 ## frontend
 
-- Criar as telas dos links de e-mail: `/reset-password` e `/confirm-email` (esta exige login). O token vem depois do `#` (`location.hash`), para não ir ao servidor nem ao log dele. Até lá o link abre uma página sem formulário.
 - Formulário de edição manda só o que mudou. Mandar tudo desfaz o que um colega salvou enquanto a tela estava aberta, e reenviar um responsável já desativado dá 400. Falta pôr isso em `.claude/skills/new-screen/SKILL.md`, com aprovação.
 
 ## agentes

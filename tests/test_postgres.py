@@ -44,6 +44,8 @@ from app.modules.users.service import issue_token
 def migrated() -> Iterator[Engine]:
     try:
         container = PostgresContainer("postgres:16", driver="psycopg")
+        # o padrão é 1 s: aqui cada rodada com deadlock esperaria à toa
+        container.with_command("postgres -c deadlock_timeout=100ms")
     except DockerException:
         if os.environ.get("CI"):
             raise
@@ -314,7 +316,7 @@ def test_lead_checks_the_pipeline_before_the_stage(migrated: Engine) -> None:
 # o "antes" do evento sai do que foi lido: sem trava, seria o de antes do outro pedido
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "model", [Lead, Contact, Pipeline, PipelineStage, Tag, LossReason, CustomField]
+    "model", [Lead, Contact, Task, Pipeline, PipelineStage, Tag, LossReason, CustomField]
 )
 async def test_event_starts_from_what_the_other_request_left(
     client: AsyncClient, db: Session, admin_header: dict, user_header: dict, model: type[Base]
@@ -325,6 +327,9 @@ async def test_event_starts_from_what_the_other_request_left(
     # um body só para todos: cada rota ignora o campo que não é dela
     body = {"name": "Ana", "color": "#ff0000", "pipeline_id": lead["pipeline_id"]}
     body |= {"responsible_user_id": admin_id, "entity_type": "lead", "type": "text"}
+    if model is Task:
+        body |= {"lead_id": lead["id"], "type": "call", "text": "Ligar"}
+        body["due_at"] = "2026-12-31T15:00:00Z"
     table = model.__tablename__
     created = (await client.post(f"/{table}", headers=admin_header, json=body)).json()
     record, path = db.get_one(model, created["id"]), f"/{table}/{created['id']}"
@@ -332,14 +337,18 @@ async def test_event_starts_from_what_the_other_request_left(
     field, first, second = {
         Lead: ("price", Decimal("10.00"), "20.00"),
         Contact: ("responsible_user_id", user_id, admin_id),
+        Task: ("due_at", datetime(2027, 1, 1, tzinfo=UTC), "2027-01-02T00:00:00Z"),
     }.get(model, ("name", "Bia", "Carla"))
     setattr(record, field, first)
     db.flush()
     patched = await patch_before_commit(client, db, path, admin_header, {field: second})
     assert patched.status_code == 200
-    target = {Lead: "?lead_id=", Contact: "?contact_id="}.get(model)
-    url = f"/history{target}{created['id']}" if target else "/history/company"
-    last, previous, *_ = (await client.get(url, headers=admin_header)).json()
+    query = {
+        Lead: f"?lead_id={created['id']}",
+        Contact: f"?contact_id={created['id']}",
+        Task: f"?lead_id={lead['id']}",
+    }.get(model, "/company?")
+    last, previous, *_ = (await client.get(f"/history{query}", headers=admin_header)).json()
     assert (last["author_id"], previous["author_id"]) == (admin_id, None)  # `db` não tem autor
     assert last["payload"]["before"] == previous["payload"]["after"]
 
@@ -348,8 +357,10 @@ async def test_event_starts_from_what_the_other_request_left(
     db.flush()
     gone = await patch_before_commit(client, db, path, admin_header, None, "DELETE")
     assert gone.status_code == 404
-    listed = await client.get("/history/company?limit=200", headers=admin_header)
-    events = [row for row in listed.json() if row["type"] == "deleted"]
+    if model is not Task:
+        query = "/company?"
+    listed = await client.get(f"/history{query}&limit=200", headers=admin_header)
+    events = [row for row in listed.json() if row["type"] in ("deleted", "task_deleted")]
     assert len([row for row in events if row["payload"]["record"]["table"] == table]) == 1
 
 
@@ -367,44 +378,74 @@ async def test_stage_created_while_its_pipeline_is_deleted(
     assert refused.status_code == 404
 
 
+# a tarefa trava antes, e o evento dela espera o lead que está sendo excluído
 @pytest.mark.asyncio
-async def test_task_completed_while_its_lead_is_deleted(
-    client: AsyncClient, db: Session, admin_header: dict
+@pytest.mark.parametrize("action", ["complete", "delete", "leave", "arrive"])
+async def test_task_changed_while_a_lead_is_deleted(
+    client: AsyncClient, db: Session, admin_header: dict, action: str
 ) -> None:
     lead, _ = await create_lead(client, admin_header)
     body = {"name": "Ana", "type": "call", "text": "Ligar", "due_at": "2026-12-31T15:00:00Z"}
     body |= {field: lead[field] for field in ("stage_id", "responsible_user_id")}
-    done = {"is_completed": True}
+    method = "DELETE" if action == "delete" else "PATCH"
 
-    async def create_task() -> tuple[int, str]:
+    # o lead que vai ser excluído, a tarefa e o que muda nela
+    async def prepare() -> tuple[int, str, dict | None]:
         created = await client.post("/leads", headers=admin_header, json=body)
-        lead_id = created.json()["id"]
-        task = await client.post("/tasks", headers=admin_header, json={**body, "lead_id": lead_id})
-        return lead_id, f"/tasks/{task.json()['id']}"
+        doomed = created.json()["id"]
+        old, new = (lead["id"], doomed) if action == "arrive" else (doomed, lead["id"])
+        task = await client.post("/tasks", headers=admin_header, json={**body, "lead_id": old})
+        changes = {"complete": {"is_completed": True}, "delete": None}
+        return doomed, f"/tasks/{task.json()['id']}", changes.get(action, {"lead_id": new})
 
     # o pedido trava a tarefa e espera o lead, que é de `db`; no commit, `db` espera a tarefa
-    lead_id, path = await create_task()
+    doomed, path, changes = await prepare()
     db.execute(text("SET LOCAL deadlock_timeout = '10s'"))  # quem desiste é sempre o pedido
-    db.delete(db.get_one(Lead, lead_id, with_for_update=True))
-    refused = await patch_before_commit(client, db, path, admin_header, done)
+    db.delete(db.get_one(Lead, doomed, with_for_update=True))
+    refused = await patch_before_commit(client, db, path, admin_header, changes, method)
     assert refused.status_code == 409
     assert refused.json() == {
-        "detail": "Outro pedido mexeu nos mesmos dados ao mesmo tempo, tente de novo"
+        "detail": "Não foi possível salvar a tarefa, recarregue a página e tente de novo"
+        if action == "arrive"  # a tarefa ainda não é dele: `db` não espera, e não há deadlock
+        else "Outro pedido mexeu nos mesmos dados ao mesmo tempo, tente de novo"
     }
+    timeline = await client.get(f"/history?lead_id={lead['id']}", headers=admin_header)
+    assert [row["type"] for row in timeline.json()] == ["created"]
 
     # os dois pela API: quem chega primeiro varia, então repete
     for _ in range(5):
-        lead_id, path = await create_task()
-        completed, deleted = await asyncio.gather(
-            client.patch(path, headers=admin_header, json=done),
-            client.delete(f"/leads/{lead_id}", headers=admin_header),
+        doomed, path, changes = await prepare()
+        changed, deleted = await asyncio.gather(
+            client.request(method, path, headers=admin_header, json=changes),
+            client.delete(f"/leads/{doomed}", headers=admin_header),
         )
-        assert (completed.status_code, deleted.status_code) in (
-            (200, 204),
+        done = 204 if action == "delete" else 200
+        assert (changed.status_code, deleted.status_code) in (
+            (done, 204),
             (404, 204),
             (409, 204),
-            (200, 409),
+            (done, 409),
         )
+
+
+# o SQLite perde o fuso: nele a mesma data parece outra, e o antes não volta igual
+@pytest.mark.asyncio
+async def test_due_date_event(client: AsyncClient, admin_header: dict) -> None:
+    lead, _ = await create_lead(client, admin_header)
+    body = {"type": "call", "text": "Ligar", "due_at": "2026-12-31T15:00:00Z"}
+    body |= {"lead_id": lead["id"], "responsible_user_id": lead["responsible_user_id"]}
+    task = (await client.post("/tasks", headers=admin_header, json=body)).json()
+    for same in ("2026-12-31T15:00:00Z", "2026-12-31T12:00:00-03:00"):
+        path, changes = f"/tasks/{task['id']}", {"due_at": same}
+        assert (await client.patch(path, headers=admin_header, json=changes)).json() == task
+    changes = {"due_at": "2027-01-01T12:00:00-03:00"}
+    postponed = (await client.patch(path, headers=admin_header, json=changes)).json()
+
+    listed = await client.get(f"/history?lead_id={lead['id']}", headers=admin_header)
+    event, created = listed.json()
+    assert (event["type"], created["type"]) == ("task_changed", "created")
+    assert event["payload"]["before"] == {"due_at": task["due_at"]}
+    assert event["payload"]["after"] == {"due_at": postponed["due_at"]}
 
 
 @pytest.mark.asyncio

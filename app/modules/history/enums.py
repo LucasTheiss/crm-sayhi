@@ -11,3 +11,5 @@ class HistoryType(StrEnum):
     RESPONSIBLE_CHANGED = "responsible_changed"
     CONTACT_CHANGED = "contact_changed"
     TASK_COMPLETED = "task_completed"
+    TASK_CHANGED = "task_changed"
+    TASK_DELETED = "task_deleted"

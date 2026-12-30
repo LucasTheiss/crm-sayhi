@@ -111,5 +111,5 @@ def delete_task(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
 ) -> None:
-    db.delete(get_company_scoped(db, current, Task, task_id))
+    db.delete(get_company_scoped(db, current, Task, task_id, lock=True))
     commit_or_409(db, integrity_detail)

@@ -24,7 +24,8 @@ def _configuration(model: type[Base]) -> dict[HistoryType, tuple[str, ...]]:
     return dict.fromkeys((HistoryType.CREATED, HistoryType.UPDATED, HistoryType.DELETED), fields)
 
 
-# Os campos que cada evento guarda. Mudou um deles, vão todos; em `updated`, só os que mudaram.
+# Os campos que cada evento guarda. Mudou um deles, vão todos; em `updated` e `task_changed`, só os
+# que mudaram.
 EVENTS: dict[type[Base], dict[HistoryType, tuple[str, ...]]] = {
     Lead: {
         HistoryType.CREATED: (
@@ -45,13 +46,25 @@ EVENTS: dict[type[Base], dict[HistoryType, tuple[str, ...]]] = {
         HistoryType.RESPONSIBLE_CHANGED: ("responsible_user_id",),
         HistoryType.DELETED: ("name",),
     },
-    Task: {HistoryType.TASK_COMPLETED: ("id", "type", "text", "result")},
+    Task: {
+        HistoryType.TASK_CHANGED: ("due_at", "responsible_user_id", "lead_id", "contact_id"),
+        HistoryType.TASK_COMPLETED: ("type", "result"),
+        HistoryType.TASK_DELETED: (
+            "type",
+            "text",
+            "due_at",
+            "responsible_user_id",
+            "is_completed",
+            "result",
+        ),
+    },
     Pipeline: _configuration(Pipeline),
     PipelineStage: _configuration(PipelineStage),
     Tag: _configuration(Tag),
     LossReason: _configuration(LossReason),
     CustomField: _configuration(CustomField),
 }
+DELETIONS = (HistoryType.DELETED, HistoryType.TASK_DELETED)
 
 
 # As etapas de um funil excluído saem pelo CASCADE do banco, que a sessão não vê: lê antes.
@@ -77,12 +90,14 @@ def record_history(session: Session, context: UOWTransaction) -> None:
             if kind == HistoryType.TASK_COMPLETED:
                 if "is_completed" in changed and record.is_completed:
                     _add(session, record, kind, after=group)
-            elif kind not in (HistoryType.CREATED, HistoryType.DELETED) and changed & {*group}:
-                stored = changed & {*group} if kind == HistoryType.UPDATED else group
+            elif kind not in (HistoryType.CREATED, *DELETIONS) and changed & {*group}:
+                only_changed = kind in (HistoryType.UPDATED, HistoryType.TASK_CHANGED)
+                stored = changed & {*group} if only_changed else group
                 _add(session, record, kind, before=stored, after=stored)
     for record in (*session.deleted, *context.attributes.get("cascaded", ())):
-        if fields := EVENTS.get(type(record), {}).get(HistoryType.DELETED):
-            _add(session, record, HistoryType.DELETED, before=fields)
+        for kind in DELETIONS:
+            if fields := EVENTS.get(type(record), {}).get(kind):
+                _add(session, record, kind, before=fields)
 
 
 def _add(
@@ -96,35 +111,39 @@ def _add(
         "before": _values(session, record, before, old=True),
         "after": _values(session, record, after),
     }
-    target: dict[str, int | None] = {}
+    targets: list[dict[str, int | None]] = [{}]  # vazio: evento da empresa
     company_id = getattr(record, "company_id", None)
     match record:
-        case Task():
-            target = {"lead_id": record.lead_id, "contact_id": record.contact_id}
         case Lead() if kind != HistoryType.DELETED:
-            target = {"lead_id": record.id}
+            targets = [{"lead_id": record.id}]
         case Contact() if kind != HistoryType.DELETED:
-            target = {"contact_id": record.id}
-        case _:  # evento da empresa
+            targets = [{"contact_id": record.id}]
+        case _:  # evento da empresa ou de tarefa
             payload["record"] = {
                 "table": record.__tablename__,
                 "id": record.id,
-                "name": record.name,
+                "name": record.text if isinstance(record, Task) else record.name,
             }
+    if isinstance(record, Task):
+        new = {"lead_id": record.lead_id, "contact_id": record.contact_id}
+        old = {field: _old(record, field) for field in new}
+        # trocou de lead ou contato: aparece na linha do tempo dos dois
+        targets = [old, new] if kind == HistoryType.TASK_CHANGED and old != new else [new]
     if isinstance(record, PipelineStage):
         # etapa nova não carrega o funil sozinha
         pipeline = record.pipeline or session.get_one(Pipeline, record.pipeline_id)
         payload["record"]["pipeline"] = {"id": pipeline.id, "name": pipeline.name}
         company_id = pipeline.company_id
-    session.add(
-        History(
-            company_id=company_id,
-            author_id=session.info.get("author_id"),  # nulo fora da API, como num script
-            type=kind,
-            payload=to_jsonable_python(payload),  # Decimal e data em texto, como na API
-            **target,
+    for target in targets:
+        session.add(
+            History(
+                company_id=company_id,
+                author_id=session.info.get("author_id"),  # nulo fora da API, como num script
+                type=kind,
+                payload=to_jsonable_python(payload),  # Decimal e data em texto, como na API
+                **target,
+            )
         )
-    )
 
 
 def _values(
@@ -132,11 +151,7 @@ def _values(
 ) -> dict[str, Any]:
     values: dict[str, Any] = {}
     for field in fields:
-        value = getattr(record, field)
-        changes = inspect(record).attrs[field].history
-        if old and changes.added:
-            # vem vazio se trocaram o valor sem ler a linha: para aqui, e não grava um falso
-            [value] = changes.deleted
+        value = _old(record, field) if old else getattr(record, field)
         foreign_key = next(iter(record.__table__.c[field].foreign_keys), None)
         if foreign_key is None:
             values[field] = value
@@ -144,6 +159,14 @@ def _values(
             key = field.removesuffix("_id")
             values[key] = _with_name(session, foreign_key.column.table, value)
     return values
+
+
+def _old(record: Any, field: str) -> Any:
+    value, changes = getattr(record, field), inspect(record).attrs[field].history
+    if changes.added:
+        # vem vazio se trocaram o valor sem ler a linha: para aqui, e não grava um falso
+        [value] = changes.deleted
+    return value
 
 
 # o nome vai junto do id: renomear ou excluir depois não muda o que o evento mostra

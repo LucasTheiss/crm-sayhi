@@ -160,7 +160,7 @@ erDiagram
         int lead_id FK "nullable"
         int contact_id FK "nullable"
         int author_id FK "nullable"
-        string type "comment|created|updated|deleted|stage_changed|price_changed|responsible_changed|contact_changed|task_completed"
+        string type "comment|created|updated|deleted|stage_changed|price_changed|responsible_changed|contact_changed|task_completed|task_changed|task_deleted"
         jsonb payload
         datetime created_at
     }
@@ -179,7 +179,7 @@ erDiagram
 - **Perda:** lead em etapa `lost` exige `loss_reason_id`; entrar em `won`/`lost` preenche `closed_at`, e trocar entre os dois grava data nova. Reabrir limpa `closed_at` e `loss_reason_id`.
 - **Lead × Contato:** N:1. Uma pessoa pode ter vários negócios; cada negócio tem no máximo uma pessoa.
 - **Tarefa:** nasce aberta, sem `result`, e concluir não exige escrever um. Pode passar para outro lead ou contato.
-- **Histórico:** o evento é gravado sozinho, no mesmo commit da mudança, com quem e quando; `author_id` nulo é mudança feita fora da API. Evento não muda nem é excluído; comentário, só pelo superadmin. A linha do tempo do lead ou contato é de qualquer usuário da empresa. O evento da empresa, sem lead nem contato, só o admin vê. Todo evento tem `before` e `after` no `payload`, com `{}` no lado que não existe, e o id de outra tabela vai com o nome: `"stage": {"id": 3, "name": "Novo"}`. O da empresa tem também `record`, com `table`, `id` e `name` do registro e, na etapa, `pipeline`.
+- **Histórico:** o evento é gravado sozinho, no mesmo commit da mudança, com quem e quando; `author_id` nulo é mudança feita fora da API. Evento não muda nem é excluído; comentário, só pelo superadmin. A linha do tempo do lead ou contato é de qualquer usuário da empresa. O evento da empresa, sem lead nem contato, só o admin vê. Todo evento tem `before` e `after` no `payload`, com `{}` no lado que não existe, e o id de outra tabela vai com o nome: `"stage": {"id": 3, "name": "Novo"}`. O da empresa e o de tarefa têm também `record`, com `table`, `id` e `name` do registro: na tarefa, `name` é o texto dela, e a etapa leva também `pipeline`.
 
   | `type` | Onde | O que `before` e `after` guardam |
   |---|---|---|
@@ -190,7 +190,9 @@ erDiagram
   | `price_changed` | Lead | `price` |
   | `contact_changed` | Lead | `contact` |
   | `responsible_changed` | Lead, contato | `responsible_user` |
-  | `task_completed` | Lead ou contato da tarefa | Só em `after`: `id`, `type`, `text`, `result`. Reabrir não grava |
+  | `task_completed` | Lead ou contato da tarefa | Só em `after`: `type`, `result`. Reabrir, ou escrever o resultado depois, não grava |
+  | `task_changed` | Lead ou contato da tarefa; se ela trocou, os dois | Só o que mudou: `due_at`, `responsible_user`, `lead`, `contact`. Texto e tipo não gravam |
+  | `task_deleted` | Lead ou contato da tarefa | `type`, `text`, `due_at`, `responsible_user`, `is_completed`, `result`. Tarefa que sai junto com o lead ou contato não grava |
   | `created`, `updated`, `deleted` | Empresa: funil, etapa, tag, motivo de perda, campo personalizado | As colunas do registro, sem ids; em `updated`, só as que mudaram |
   | `deleted` | Empresa: lead, contato | `name` e, no lead, `price` |
 

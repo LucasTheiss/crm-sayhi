@@ -94,9 +94,10 @@ async def outside(
     company = {"company_id": other_company["id"]}
     bia = {"name": "Bia", "email": "bia@example.com", "password": "secret123", **company}
     responsible = (await create(client, superadmin_header, "/users", **bia))["id"]
-    return await create_records(
+    records = await create_records(
         client, superadmin_header, responsible_user_id=responsible, **company
     )
+    return SimpleNamespace(**vars(records), **company, user_id=responsible)
 
 
 # model novo entra em EVENTS ou aqui: sem isso, a mudança dele não deixaria rastro
@@ -193,29 +194,111 @@ async def test_contact_timeline(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("target", ["lead_id", "contact_id"])
-async def test_completed_task(
-    client: AsyncClient, user_header: dict, user: dict, own: SimpleNamespace, target: str
+async def test_task_timeline(
+    client: AsyncClient,
+    admin_header: dict,
+    user_header: dict,
+    admin: dict,
+    user: dict,
+    own: SimpleNamespace,
+    target: str,
 ) -> None:
-    body = {"type": "call", "text": "Ligar", "due_at": "2026-12-31T15:00:00Z"}
-    body |= {"responsible_user_id": user["id"], target: getattr(own, target)}
-    task = await create(client, user_header, "/tasks", **body)
-    for changes in (
-        {"text": "Ligar cedo"},
-        {"is_completed": True, "result": "Atendeu"},
-        {"is_completed": True, "result": "Atendeu bem"},
-        {"is_completed": False, "result": None},
-        {"is_completed": True},
-    ):
-        await edit(client, user_header, f"/tasks/{task['id']}", **changes)
-    assert (await client.delete(f"/tasks/{task['id']}", headers=user_header)).status_code == 204
+    place = {target: getattr(own, target)}
+    timeline = partial(history, client, user_header, f"?{target}={place[target]}")
+    body = {"type": "call", "text": "Ligar", "due_at": "2027-01-01T12:00:00Z", **place}
+    events = await timeline()
+    task = await create(client, user_header, "/tasks", **body, responsible_user_id=user["id"])
+    path = f"/tasks/{task['id']}"
+    record = {"table": "tasks", "id": task["id"], "name": "Ligar cedo"}
+    of_user, of_admin = [{"responsible_user": named(person)} for person in (user, admin)]
 
-    done = {"id": task["id"], "type": "call", "text": "Ligar cedo"}
-    created, *completed = await history(client, user_header, f"?{target}={body[target]}")
-    assert created["type"] == "created"
-    assert completed == [
-        line(user, "task_completed", {}, {**done, "result": result}, **{target: body[target]})
-        for result in ("Atendeu", None)
-    ]
+    for changes, expected in (
+        # sem rastro de propósito, e o valor que já estava
+        ({"text": "Ligar cedo"}, []),
+        ({"type": "meeting"}, []),
+        ({"responsible_user_id": user["id"], **place}, []),
+        # relida do SQLite, a data perde o fuso: tests/test_postgres.py prova que ela volta igual
+        (
+            {"due_at": "2027-01-02T12:00:00Z"},
+            [
+                (
+                    "task_changed",
+                    {"due_at": "2027-01-01T12:00:00"},
+                    {"due_at": "2027-01-02T12:00:00Z"},
+                )
+            ],
+        ),
+        ({"responsible_user_id": admin["id"]}, [("task_changed", of_user, of_admin)]),
+        ({"is_completed": True}, [("task_completed", {}, {"type": "meeting", "result": None})]),
+        # também sem rastro: resultado escrito depois, e reabrir
+        ({"is_completed": True, "result": "Atendeu"}, []),
+        ({"is_completed": False}, []),
+        # um pedido só: um evento com tudo o que mudou, e o da conclusão
+        (
+            {
+                "due_at": "2027-01-03T12:00:00Z",
+                "responsible_user_id": user["id"],
+                "is_completed": True,
+                "result": "Fechou",
+            },
+            [
+                (
+                    "task_changed",
+                    {"due_at": "2027-01-02T12:00:00", **of_admin},
+                    {"due_at": "2027-01-03T12:00:00Z", **of_user},
+                ),
+                ("task_completed", {}, {"type": "meeting", "result": "Fechou"}),
+            ],
+        ),
+    ):
+        await edit(client, admin_header, path, **changes)
+        events += [
+            line(admin, type, before, after, record=record, **place)
+            for type, before, after in expected
+        ]
+        assert await timeline() == events, changes
+
+    assert (await client.delete(path, headers=admin_header)).status_code == 204
+    before = {"type": "meeting", "text": "Ligar cedo", "due_at": "2027-01-03T12:00:00", **of_user}
+    before |= {"is_completed": True, "result": "Fechou"}
+    events.append(line(admin, "task_deleted", before, {}, record=record, **place))
+    assert await timeline() == events
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("old", ["lead", "contact"])
+@pytest.mark.parametrize("new", ["lead", "contact"])
+async def test_moved_task_is_in_both_timelines(
+    client: AsyncClient,
+    admin_header: dict,
+    user_header: dict,
+    user: dict,
+    own: SimpleNamespace,
+    old: str,
+    new: str,
+) -> None:
+    other = await create_records(client, admin_header, name="Bia", responsible_user_id=user["id"])
+    source = {f"{old}_id": getattr(own, f"{old}_id")}
+    target = {f"{new}_id": getattr(other, f"{new}_id")}
+    body = {"type": "call", "text": "Ligar", "due_at": "2026-12-31T15:00:00Z", **source}
+    task = await create(client, user_header, "/tasks", **body, responsible_user_id=user["id"])
+    await edit(client, user_header, f"/tasks/{task['id']}", **target, is_completed=True)
+
+    record = {"table": "tasks", "id": task["id"], "name": "Ligar"}
+    both = {} if old == new else {old: None, new: None}
+    before = {**both, old: {"id": source[f"{old}_id"], "name": "Ana"}}
+    after = {**both, new: {"id": target[f"{new}_id"], "name": "Bia"}}
+    moved = ("task_changed", before, after)
+    # concluída já no lugar novo: o antigo só mostra para onde ela foi
+    completed = ("task_completed", {}, {"type": "call", "result": None})
+    for place, expected in ((source, [moved]), (target, [moved, completed])):
+        [(column, target_id)] = place.items()
+        created, *events = await history(client, user_header, f"?{column}={target_id}")
+        assert created["type"] == "created"
+        assert events == [
+            line(user, type, before, after, record=record, **place)
+            for type, before, after in expected
+        ]
 
 
 @pytest.mark.asyncio
@@ -328,6 +411,10 @@ async def test_deleted_lead_and_contact_stay_in_the_company_list(
 ) -> None:
     await edit(client, admin_header, f"/leads/{own.lead_id}", price="1500")
     await create(client, admin_header, "/history", lead_id=own.lead_id, text="Oi")
+    task = {"type": "call", "text": "Ligar", "due_at": "2026-12-31T15:00:00Z"}
+    for target in ({"lead_id": own.lead_id}, {"contact_id": own.contact_id}):
+        body = {**task, **target, "responsible_user_id": admin["id"]}
+        await create(client, admin_header, "/tasks", **body)
     before = await history(client, admin_header, "/company")
     for path in (f"/leads/{own.lead_id}", f"/contacts/{own.contact_id}"):
         assert (await client.delete(path, headers=admin_header)).status_code == 204, path
@@ -340,28 +427,67 @@ async def test_deleted_lead_and_contact_stay_in_the_company_list(
         line(admin, "deleted", {"name": "Ana", "price": "1500.00"}, {}, record=lead),
         line(admin, "deleted", {"name": "Ana"}, {}, record=contact),
     ]
-    # a linha do tempo foi junto
+    # a linha do tempo foi junto, e as tarefas saíram sem deixar evento
     assert db.query(History).count() == len(after)
 
 
 @pytest.mark.asyncio
 async def test_refused_request_leaves_no_event(
-    client: AsyncClient, admin_header: dict, own: SimpleNamespace
+    client: AsyncClient,
+    superadmin_header: dict,
+    admin_header: dict,
+    admin: dict,
+    user: dict,
+    own: SimpleNamespace,
+    outside: SimpleNamespace,
 ) -> None:
     _, cold = [
         await create(client, admin_header, "/tags", name=name, color="#ff0000")
         for name in ("Quente", "Frio")
     ]
-    before = await history(client, admin_header, "/company")
     repeated = {"name": "Quente", "color": "#ff0000"}
-    for method, path, body in (
-        ("POST", "/tags", repeated),
-        ("PATCH", f"/tags/{cold['id']}", repeated),
-        ("DELETE", f"/pipelines/{own.pipeline_id}", None),  # tem negócio nele
+    body = {"type": "call", "text": "Ligar", "due_at": "2026-12-31T15:00:00Z"}
+    task, foreign = [
+        f"/tasks/{(await create(client, superadmin_header, '/tasks', **body, **fields))['id']}"
+        for fields in (
+            {
+                "company_id": admin["company_id"],
+                "lead_id": own.lead_id,
+                "responsible_user_id": admin["id"],
+            },
+            {
+                "company_id": outside.company_id,
+                "lead_id": outside.lead_id,
+                "responsible_user_id": outside.user_id,
+            },
+        )
+    ]
+    await edit(client, admin_header, f"/users/{user['id']}", is_active=False)
+    postponed = {"due_at": "2027-01-01T15:00:00Z"}
+
+    async def events() -> list[list[dict]]:
+        return [
+            await history(client, superadmin_header, query)
+            for query in (
+                f"/company?company_id={admin['company_id']}",
+                f"?lead_id={own.lead_id}",
+                f"?lead_id={outside.lead_id}",
+            )
+        ]
+
+    before = await events()
+    for method, path, changes, status in (
+        ("POST", "/tags", repeated, 409),
+        ("PATCH", f"/tags/{cold['id']}", repeated, 409),
+        ("DELETE", f"/pipelines/{own.pipeline_id}", None, 409),  # tem negócio nele
+        ("PATCH", task, {**postponed, "responsible_user_id": user["id"]}, 400),
+        ("PATCH", task, {**postponed, "lead_id": outside.lead_id}, 404),
+        ("PATCH", foreign, postponed, 404),
+        ("DELETE", foreign, None, 404),
     ):
-        refused = await client.request(method, path, headers=admin_header, json=body)
-        assert refused.status_code == 409, path
-    assert await history(client, admin_header, "/company") == before
+        refused = await client.request(method, path, headers=admin_header, json=changes)
+        assert refused.status_code == status, (method, path, changes)
+        assert await events() == before, (method, path, changes)
 
 
 @pytest.mark.asyncio

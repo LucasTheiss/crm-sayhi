@@ -140,6 +140,16 @@ async def test_email_is_unique_within_company(
 
 
 @pytest.mark.asyncio
+async def test_list_is_newest_first(client: AsyncClient, user_header: dict, body: dict) -> None:
+    old, middle, new = [
+        await create_contact(client, user_header, {**body, "email": email})
+        for email in ("c@example.com", "a@example.com", "b@example.com")
+    ]
+    listed = await client.get("/contacts", headers=user_header)
+    assert listed.json() == [new, middle, old]
+
+
+@pytest.mark.asyncio
 async def test_company_scope(
     client: AsyncClient,
     superadmin_header: dict,

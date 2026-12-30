@@ -50,7 +50,7 @@ def list_contacts(
     page: Annotated[Page, Depends()],
     company_id: int | None = None,
 ) -> list[Contact]:
-    return list_company_scoped(db, current, Contact, page, company_id)
+    return list_company_scoped(db, current, Contact, page, company_id, Contact.id.desc())
 
 
 @controller.get("/{contact_id}", response_model=ContactView)

@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
@@ -24,6 +24,10 @@ from app.modules.users.model import User
 controller = APIRouter()
 
 integrity_detail = "Não foi possível salvar a tarefa, recarregue a página e tente de novo"
+refused_detail = (
+    "Você só pode mudar o prazo da tarefa e concluí-la, e o resultado entra ao concluir. "
+    "Peça o resto a um admin"
+)
 
 
 def _assert_references(db: Session, body: TaskCreate | TaskUpdate, company_id: int) -> None:
@@ -86,6 +90,17 @@ def get_task(
     return get_company_scoped(db, current, Task, task_id)
 
 
+# quem não é admin só faz o que deixa rastro no histórico
+def _allowed_task_fields(current: User, task: Task, body: TaskUpdate) -> set[str]:
+    if current.role == "admin":
+        return set(TaskUpdate.model_fields)
+    allowed = {"due_at"}
+    if body.is_completed:
+        # concluir de novo não muda nada, então clique duplo não dá erro
+        allowed |= {"is_completed"} if task.is_completed else {"is_completed", "result"}
+    return allowed
+
+
 @controller.patch("/{task_id}", response_model=TaskView)
 def update_task(
     task_id: int,
@@ -94,14 +109,16 @@ def update_task(
     current: Annotated[User, Depends(get_current_user)],
 ) -> Task:
     task = get_company_scoped(db, current, Task, task_id, lock=True)
+    sent = body.model_dump(exclude_unset=True)
+    changes = {k: v for k, v in sent.items() if v is not None or k == "result"}
+    if not changes.keys() <= _allowed_task_fields(current, task, body):
+        raise HTTPException(status_code=403, detail=refused_detail)
     _assert_references(db, body, task.company_id)
     # TaskUpdate só deixa vir um com valor: o outro entra nulo e limpa o alvo antigo
     if body.lead_id is not None or body.contact_id is not None:
         task.lead_id, task.contact_id = body.lead_id, body.contact_id
-    changes = body.model_dump(exclude_unset=True, exclude={"lead_id", "contact_id"})
     for field, value in changes.items():
-        if value is not None or field == "result":
-            setattr(task, field, value)
+        setattr(task, field, value)
     commit_or_409(db, integrity_detail)
     return task
 
@@ -112,5 +129,8 @@ def delete_task(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
 ) -> None:
-    db.delete(get_company_scoped(db, current, Task, task_id, lock=True))
+    task = get_company_scoped(db, current, Task, task_id, lock=True)
+    if current.role != "admin":
+        raise HTTPException(status_code=403, detail=refused_detail)
+    db.delete(task)
     commit_or_409(db, integrity_detail)

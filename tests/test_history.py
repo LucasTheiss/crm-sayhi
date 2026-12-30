@@ -270,6 +270,7 @@ async def test_moved_task_is_in_both_timelines(
     client: AsyncClient,
     admin_header: dict,
     user_header: dict,
+    admin: dict,
     user: dict,
     own: SimpleNamespace,
     old: str,
@@ -280,7 +281,7 @@ async def test_moved_task_is_in_both_timelines(
     target = {f"{new}_id": getattr(other, f"{new}_id")}
     body = {"type": "call", "text": "Ligar", "due_at": "2026-12-31T15:00:00Z", **source}
     task = await create(client, user_header, "/tasks", **body, responsible_user_id=user["id"])
-    await edit(client, user_header, f"/tasks/{task['id']}", **target, is_completed=True)
+    await edit(client, admin_header, f"/tasks/{task['id']}", **target, is_completed=True)
 
     record = {"table": "tasks", "id": task["id"], "name": "Ligar"}
     both = {} if old == new else {old: None, new: None}
@@ -294,7 +295,7 @@ async def test_moved_task_is_in_both_timelines(
         created, *events = await history(client, user_header, f"?{column}={target_id}")
         assert created["type"] == "created"
         assert events == [
-            line(user, type, before, after, record=record, **place)
+            line(admin, type, before, after, record=record, **place)
             for type, before, after in expected
         ]
 

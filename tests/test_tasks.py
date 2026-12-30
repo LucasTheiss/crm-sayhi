@@ -77,20 +77,20 @@ async def test_crud(
         "is_completed": True,
         "result": "Proposta enviada",
     }
-    updated = await client.patch(path, headers=user_header, json=changes)
+    updated = await client.patch(path, headers=admin_header, json=changes)
     assert updated.status_code == 200
     assert updated.json() == {**task, **changes, "lead_id": None}
     assert (await client.get(path, headers=user_header)).json() == updated.json()
 
-    assert (await client.delete(path, headers=user_header)).status_code == 204
+    assert (await client.delete(path, headers=admin_header)).status_code == 204
     assert (await client.get(path, headers=user_header)).status_code == 404
 
 
 @pytest.mark.asyncio
 async def test_task_is_born_open_and_completing_does_not_ask_for_a_result(
-    client: AsyncClient, user_header: dict, body: dict
+    client: AsyncClient, admin_header: dict, body: dict
 ) -> None:
-    task = await create(client, user_header, "/tasks", **body, is_completed=True, result="Feito")
+    task = await create(client, admin_header, "/tasks", **body, is_completed=True, result="Feito")
     assert (task["is_completed"], task["result"]) == (False, None)
     path = f"/tasks/{task['id']}"
     for changes, is_completed, result in (
@@ -99,31 +99,88 @@ async def test_task_is_born_open_and_completing_does_not_ask_for_a_result(
         ({"is_completed": False}, False, "Fechou"),
         ({"result": None}, False, None),
     ):
-        updated = await client.patch(path, headers=user_header, json=changes)
+        updated = await client.patch(path, headers=admin_header, json=changes)
         assert updated.status_code == 200, changes
         expected = {**task, "is_completed": is_completed, "result": result}
         assert updated.json() == expected, changes
 
 
+# quem não é admin só faz o que deixa rastro no histórico, na tarefa dele e na do colega
+@pytest.mark.asyncio
+@pytest.mark.parametrize("own_task", [True, False])
+async def test_common_user_only_changes_the_due_date_and_completes(
+    client: AsyncClient,
+    admin_header: dict,
+    user_header: dict,
+    own: SimpleNamespace,
+    body: dict,
+    own_task: bool,
+) -> None:
+    user_id, admin_id = body["responsible_user_id"], await my_id(client, admin_header)
+    body["responsible_user_id"], colleague = (
+        (user_id, admin_id) if own_task else (admin_id, user_id)
+    )
+    other = await create_targets(client, admin_header, responsible_user_id=admin_id)
+    refusal = {
+        "detail": "Você só pode mudar o prazo da tarefa e concluí-la, e o resultado entra ao "
+        "concluir. Peça o resto a um admin"
+    }
+    later, done = {"due_at": "2027-01-05T12:00:00Z"}, {"is_completed": True}
+    for start, changes, as_user in (
+        ({}, later, 200),
+        ({}, done, 200),
+        ({}, {**later, **done, "result": "Fechou"}, 200),
+        (done, later, 200),
+        (done, done, 200),  # clique duplo não muda nada
+        ({}, {"text": "Enviar proposta"}, 403),
+        ({}, {"type": "meeting"}, 403),
+        ({}, {"responsible_user_id": colleague}, 403),
+        ({}, {"lead_id": other.lead_id}, 403),
+        ({}, {"lead_id": None, "contact_id": own.contact_id}, 403),
+        (done, {"is_completed": False}, 403),
+        ({}, {"result": "Fechou"}, 403),
+        (done, {**done, "result": "Fechou"}, 403),
+        ({**done, "result": "Ligou"}, {"result": None}, 403),
+        # recusado inteiro: o permitido não entra junto com o proibido
+        ({}, {**later, "text": "Enviar proposta"}, 403),
+        ({}, {**done, "type": "meeting"}, 403),
+    ):
+        for headers, status in ((user_header, as_user), (admin_header, 200)):
+            path = f"/tasks/{(await create(client, headers, '/tasks', **body))['id']}"
+            before = (await client.patch(path, headers=admin_header, json=start)).json()
+            answer = await client.patch(path, headers=headers, json=changes)
+            assert answer.status_code == status, (start, changes)
+            assert status == 200 or answer.json() == refusal, (start, changes)
+            after = {**before, **changes} if status == 200 else before
+            assert (await client.get(path, headers=headers)).json() == after, (start, changes)
+
+    task = await create(client, user_header, "/tasks", **body)
+    path = f"/tasks/{task['id']}"
+    refused = await client.delete(path, headers=user_header)
+    assert (refused.status_code, refused.json()) == (403, refusal)
+    assert (await client.get(path, headers=user_header)).json() == task
+    assert (await client.delete(path, headers=admin_header)).status_code == 204
+
+
 @pytest.mark.asyncio
 async def test_null_clears_only_the_result(
-    client: AsyncClient, user_header: dict, body: dict
+    client: AsyncClient, admin_header: dict, body: dict
 ) -> None:
-    path = f"/tasks/{(await create(client, user_header, '/tasks', **body))['id']}"
+    path = f"/tasks/{(await create(client, admin_header, '/tasks', **body))['id']}"
     done = {"is_completed": True, "result": "Fechou"}
-    before = (await client.patch(path, headers=user_header, json=done)).json()
-    updated = await client.patch(path, headers=user_header, json=dict.fromkeys(before))
+    before = (await client.patch(path, headers=admin_header, json=done)).json()
+    updated = await client.patch(path, headers=admin_header, json=dict.fromkeys(before))
     assert updated.status_code == 200
     assert updated.json() == {**before, "result": None}
 
 
 @pytest.mark.asyncio
 async def test_task_always_has_a_lead_or_a_contact(
-    client: AsyncClient, admin_header: dict, user_header: dict, own: SimpleNamespace, body: dict
+    client: AsyncClient, admin_header: dict, own: SimpleNamespace, body: dict
 ) -> None:
     responsible = body["responsible_user_id"]
     other = await create_targets(client, admin_header, responsible_user_id=responsible)
-    path = f"/tasks/{(await create(client, user_header, '/tasks', **body))['id']}"
+    path = f"/tasks/{(await create(client, admin_header, '/tasks', **body))['id']}"
     for changes, target in (
         ({"contact_id": own.contact_id}, (None, own.contact_id)),
         ({"contact_id": None}, (None, own.contact_id)),
@@ -132,7 +189,7 @@ async def test_task_always_has_a_lead_or_a_contact(
         ({"lead_id": other.lead_id}, (other.lead_id, None)),
         ({"lead_id": None, "contact_id": None}, (other.lead_id, None)),
     ):
-        updated = await client.patch(path, headers=user_header, json=changes)
+        updated = await client.patch(path, headers=admin_header, json=changes)
         assert updated.status_code == 200, changes
         assert (updated.json()["lead_id"], updated.json()["contact_id"]) == target, changes
 
@@ -142,15 +199,15 @@ async def test_task_always_has_a_lead_or_a_contact(
         ("POST", "/tasks", {"lead_id": None}),
         ("PATCH", path, both),
     ):
-        refused = await client.request(method, url, headers=user_header, json={**body, **wrong})
+        refused = await client.request(method, url, headers=admin_header, json={**body, **wrong})
         assert refused.status_code == 422, (method, wrong)
 
 
 @pytest.mark.asyncio
 async def test_blank_is_the_same_as_null(
-    client: AsyncClient, user_header: dict, own: SimpleNamespace, body: dict
+    client: AsyncClient, admin_header: dict, own: SimpleNamespace, body: dict
 ) -> None:
-    task = await create(client, user_header, "/tasks", **body)
+    task = await create(client, admin_header, "/tasks", **body)
     path = f"/tasks/{task['id']}"
     on_contact = {"lead_id": None, "contact_id": own.contact_id}
     moved = {**on_contact, "result": "Fechou"}
@@ -159,10 +216,10 @@ async def test_blank_is_the_same_as_null(
             ({"contact_id": blank}, {}),
             ({"lead_id": blank, "contact_id": own.contact_id}, on_contact),
         ):
-            created = await create(client, user_header, "/tasks", **{**body, **sent})
+            created = await create(client, admin_header, "/tasks", **{**body, **sent})
             assert created == {**task, **saved, "id": created["id"]}, sent
         nobody = {**body, "lead_id": blank, "contact_id": blank}
-        refused = await client.post("/tasks", headers=user_header, json=nobody)
+        refused = await client.post("/tasks", headers=admin_header, json=nobody)
         assert refused.status_code == 422, blank
         assert "Informe lead_id ou contact_id, só um dos dois" in refused.text
 
@@ -171,10 +228,10 @@ async def test_blank_is_the_same_as_null(
             ({"lead_id": blank, "contact_id": blank}, moved),
             ({"lead_id": own.lead_id, "contact_id": blank, "result": blank}, {}),
         ):
-            updated = await client.patch(path, headers=user_header, json=changes)
+            updated = await client.patch(path, headers=admin_header, json=changes)
             assert updated.status_code == 200, changes
             assert updated.json() == {**task, **saved}, changes
-            assert (await client.get(path, headers=user_header)).json() == updated.json(), changes
+            assert (await client.get(path, headers=admin_header)).json() == updated.json(), changes
 
 
 # a API recusa antes; o CHECK protege de quem grava por fora dela
@@ -301,15 +358,15 @@ async def test_company_scope(
 async def test_ids_are_from_the_company_of_the_task(
     client: AsyncClient,
     superadmin_header: dict,
-    user_header: dict,
+    admin_header: dict,
     test_company: dict,
     outside: dict,
     body: dict,
 ) -> None:
-    path = f"/tasks/{(await create(client, user_header, '/tasks', **body))['id']}"
+    path = f"/tasks/{(await create(client, admin_header, '/tasks', **body))['id']}"
     body["company_id"] = test_company["id"]
     # nem o superadmin, que alcança todas as empresas, passa de uma para a outra
-    for headers in (user_header, superadmin_header):
+    for headers in (admin_header, superadmin_header):
         for changes in (
             {"lead_id": outside["lead_id"]},
             {"lead_id": None, "contact_id": outside["contact_id"]},
@@ -332,8 +389,11 @@ async def test_deactivated_responsible_is_refused(
     await client.patch(
         f"/users/{off['responsible_user_id']}", headers=superadmin_header, json={"is_active": False}
     )
-    for method, url in (("POST", "/tasks"), ("PATCH", path)):
-        refused = await client.request(method, url, headers=user_header, json={**body, **off})
+    for method, url, headers in (
+        ("POST", "/tasks", user_header),
+        ("PATCH", path, superadmin_header),
+    ):
+        refused = await client.request(method, url, headers=headers, json={**body, **off})
         assert refused.status_code == 400, method
         assert refused.json() == {"detail": "O responsável está desativado, escolha outro usuário"}
 
@@ -349,12 +409,11 @@ async def test_deactivated_responsible_is_refused(
 async def test_related_record_deleted_by_another_request(
     client: AsyncClient,
     admin_header: dict,
-    user_header: dict,
     body: dict,
     monkeypatch: pytest.MonkeyPatch,
     table: str,
 ) -> None:
-    path = f"/tasks/{(await create(client, user_header, '/tasks', **body))['id']}"
+    path = f"/tasks/{(await create(client, admin_header, '/tasks', **body))['id']}"
     responsible = body["responsible_user_id"]
     other = await create_targets(client, admin_header, responsible_user_id=responsible)
     # não fez nada: quem é autor de evento no histórico não é excluído
@@ -374,7 +433,7 @@ async def test_related_record_deleted_by_another_request(
 
     monkeypatch.setattr(Session, "commit", commit_with_rival)
     for method, url in (("POST", "/tasks"), ("PATCH", path)):
-        refused = await client.request(method, url, headers=user_header, json={**body, **changes})
+        refused = await client.request(method, url, headers=admin_header, json={**body, **changes})
         assert refused.status_code == 409, method
         assert refused.json() == {
             "detail": "Não foi possível salvar a tarefa, recarregue a página e tente de novo"

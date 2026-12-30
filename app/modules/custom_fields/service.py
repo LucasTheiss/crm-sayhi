@@ -85,7 +85,8 @@ def _lock_fields(
     values: dict[str, Any],
     creating: bool = False,
 ) -> Sequence[CustomField]:
-    sent = cast(CustomField.id, Text).in_(values)  # chave que não é id de campo fica de fora
+    # compara como texto: "012" não é o campo 12. Sem o filtro, chave que não vira UTF-8 daria 500
+    sent = cast(CustomField.id, Text).in_([key for key in values if key.isdecimal()])
     query = select(CustomField).where(
         CustomField.company_id == company_id,
         CustomField.entity_type == (EntityType.LEAD if model is Lead else EntityType.CONTACT),

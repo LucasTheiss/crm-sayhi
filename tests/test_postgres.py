@@ -468,7 +468,8 @@ async def test_custom_values_come_back_as_they_were_sent(
     ):
         field = await create_field(client, admin_header, type=type, name=str(len(values)))
         values[str(field["id"])] = value
-    updated = await client.patch(path, headers=admin_header, json={"custom_fields": values})
+    changes = {"custom_fields": {**values, "a\x00b": 1}}
+    updated = await client.patch(path, headers=admin_header, json=changes)
     assert updated.json()["custom_fields"] == values
     assert (await client.get(path, headers=admin_header)).json() == updated.json()
 

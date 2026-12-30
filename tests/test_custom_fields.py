@@ -1,5 +1,7 @@
 # Excluir campo e tirar opção limpam os valores com funções de jsonb que o SQLite não tem: esses
 # testes estão em test_postgres.py
+import json
+
 import pytest
 from httpx import AsyncClient, Response
 
@@ -551,6 +553,18 @@ async def test_unknown_field_is_ignored(
     # cada chave vira um parâmetro da consulta: acima do teto, o Postgres recusaria
     too_many = await records.post(dict.fromkeys(map(str, range(1001))))
     assert too_many.status_code == 422
+
+
+# "\ud800" é JSON válido, mas não vira UTF-8 para ir ao banco
+@pytest.mark.asyncio
+async def test_key_that_is_not_utf8_is_ignored(client: AsyncClient, records: Records) -> None:
+    created = await client.post(
+        records.url,
+        headers={**records.headers, "Content-Type": "application/json"},
+        content=json.dumps({**records.body, "custom_fields": {"\ud800": 1}}),
+    )
+    assert created.status_code == 201
+    assert created.json()["custom_fields"] == {}
 
 
 # o superadmin não tem empresa: vale a definição da empresa do registro

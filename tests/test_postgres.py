@@ -1,6 +1,7 @@
-# O que o SQLite não prova: migrations, limite de inteiro, \u0000, acento, trava de linha e jsonb.
+# O que o SQLite não prova: migrations, limite de inteiro, \u0000, acento, trava, pool e jsonb.
 # Rodam sempre em Postgres; os dos outros arquivos, só no CI.
 import asyncio
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from decimal import Decimal
 from functools import partial
@@ -8,11 +9,13 @@ from itertools import count, product
 
 import pytest
 from httpx import AsyncClient, Response
-from sqlalchemy import Engine, event, func, select, text, update
+from sqlalchemy import Dialect, Engine, event, func, select, text, update
 from sqlalchemy.orm import Session
 
+from app.core import database
 from app.core.auth import access_token
-from app.core.database import Base
+from app.core.database import POOL_SIZE, Base, get_db
+from app.main import app
 from app.modules import (
     Company,
     Contact,
@@ -335,6 +338,49 @@ async def test_deadlock_asks_to_try_again(
     }
     repeated = (await client.patch(path, headers=admin_header, json=change)).json()
     assert (repeated["name"], repeated["contact_id"]) == ("Loja", change["contact_id"])
+
+
+# o `get_db` de verdade, com o pool dele, no banco dos testes. `db` vem antes: usa o trocado
+@pytest.fixture
+def real_get_db(db: Session, migrated: Engine) -> Iterator[None]:
+    def connect(dialect: Dialect, _record: object, _args: list, params: dict) -> None:
+        params.update(dialect.create_connect_args(migrated.url)[1])
+
+    event.listen(database.engine, "do_connect", connect)
+    del app.dependency_overrides[get_db]
+    yield
+    database.engine.dispose()
+    event.remove(database.engine, "do_connect", connect)
+
+
+# esperando a conexão numa thread, 60 pedidos juntos ocupavam as 40, e quem já tinha a conexão não
+# terminava: a API inteira parava pelos 30 s que o pool espera, e parte dos pedidos dava 500
+@pytest.mark.asyncio
+async def test_queue_for_a_connection_does_not_stop_the_api(
+    client: AsyncClient, db: Session, admin_header: dict, real_get_db: None
+) -> None:
+    lead, _ = await create_lead(client, admin_header)
+    # um body só para todas: cada rota ignora o campo que não é dela
+    body = {"name": "Loja", "lead_id": lead["id"], "type": "call", "text": "Ligar"}
+    body |= {"due_at": "2026-12-31T15:00:00Z", "responsible_user_id": lead["responsible_user_id"]}
+    # três rotas: a fila é uma só, e não uma para cada
+    routes = (("PATCH", f"/leads/{lead['id']}"), ("POST", "/tasks"), ("POST", "/history"))
+    waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
+    db.get_one(Lead, lead["id"], with_for_update=True)
+    requests = [
+        client.request(method, path, headers=admin_header, json=body)
+        for method, path in routes * 20
+    ]
+    stuck = asyncio.gather(*requests, return_exceptions=True)
+    try:
+        async with asyncio.timeout(10):
+            while db.scalar(waiting) < POOL_SIZE:
+                await asyncio.sleep(0.01)
+            health = await client.get("/health")
+    finally:  # se falhar no meio, pedido com transação aberta trava a limpeza das tabelas
+        db.commit()
+        answers = await stuck
+    assert {answer.status_code for answer in (health, *answers)} == {200, 201}
 
 
 def test_lead_checks_the_pipeline_before_the_stage(migrated: Engine) -> None:

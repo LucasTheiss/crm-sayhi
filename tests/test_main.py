@@ -1,9 +1,8 @@
 import re
-from collections.abc import Iterator
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import Engine, event, text
+from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -93,19 +92,6 @@ async def test_list_pagination(
     for query in ("limit=0", "limit=201", "limit=abc", "offset=-1"):
         refused = await client.get(f"{path}?{query}", headers=superadmin_header)
         assert refused.status_code == 422, query
-
-
-# o SQL que chega ao banco
-@pytest.fixture
-def queries(engine: Engine) -> Iterator[list[str]]:
-    sent: list[str] = []
-
-    def record(*args) -> None:
-        sent.append(args[2])
-
-    event.listen(engine, "before_cursor_execute", record)
-    yield sent
-    event.remove(engine, "before_cursor_execute", record)
 
 
 @pytest.mark.asyncio

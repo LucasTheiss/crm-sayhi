@@ -1,6 +1,6 @@
-from typing import Annotated
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user, require_admin
@@ -15,8 +15,15 @@ from app.core.shared_db import (
     resolve_company_id,
 )
 from app.modules.pipelines.model import Pipeline
-from app.modules.pipelines.service import add_with_initial_stages
-from app.modules.pipelines.view import PipelineCreate, PipelineOrder, PipelineUpdate, PipelineView
+from app.modules.pipelines.service import add_with_initial_stages, get_board
+from app.modules.pipelines.view import (
+    BoardFilter,
+    BoardStage,
+    PipelineCreate,
+    PipelineOrder,
+    PipelineUpdate,
+    PipelineView,
+)
 from app.modules.users.model import User
 
 controller = APIRouter()
@@ -72,6 +79,16 @@ def get_pipeline(
     current: Annotated[User, Depends(get_current_user)],
 ) -> Pipeline:
     return get_company_scoped(db, current, Pipeline, pipeline_id)
+
+
+@controller.get("/{pipeline_id}/board", response_model=list[BoardStage])
+def get_pipeline_board(
+    pipeline_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    current: Annotated[User, Depends(get_current_user)],
+    filters: Annotated[BoardFilter, Query()],
+) -> list[dict[str, Any]]:
+    return get_board(db, get_company_scoped(db, current, Pipeline, pipeline_id), filters)
 
 
 @controller.patch("/{pipeline_id}", response_model=PipelineView)

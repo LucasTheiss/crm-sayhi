@@ -57,6 +57,17 @@ def set_stage(db: Session, lead: Lead, stage: PipelineStage, loss_reason_id: int
     lead.stage_id = stage.id
 
 
+# um card que a tela viu na etapa: se ele já saiu de lá, a tela está velha
+def get_card(db: Session, lead_id: int, stage_id: int, company_id: int) -> Lead:
+    card = get_or_404(db, Lead, lead_id)
+    assert_same_company(card, company_id)
+    if card.stage_id != stage_id:
+        raise HTTPException(
+            status_code=400, detail="A etapa mudou, recarregue a página e tente de novo"
+        )
+    return card
+
+
 # põe o card logo abaixo de `after_lead_id`, na etapa em que o lead já está; nulo é o topo
 def set_sort(db: Session, lead: Lead, after_lead_id: int | None) -> None:
     if not db.is_modified(lead):  # mudar só a ordem não conta como edição
@@ -67,12 +78,9 @@ def set_sort(db: Session, lead: Lead, after_lead_id: int | None) -> None:
     if after_lead_id is None:
         lead.sort = Decimal(next_sort(db, Lead, **stage))
         return
-    after = get_or_404(db, Lead, after_lead_id)
-    assert_same_company(after, lead.company_id)
-    if after is lead or after.stage_id != lead.stage_id:
-        raise HTTPException(
-            status_code=400, detail="A etapa mudou, recarregue a página e tente de novo"
-        )
+    after = get_card(db, after_lead_id, **stage)
+    if after is lead:
+        raise HTTPException(status_code=400, detail="O negócio não pode ficar abaixo dele mesmo")
     below = (
         select(Lead.sort)
         .filter_by(**stage)

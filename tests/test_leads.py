@@ -291,12 +291,13 @@ async def test_card_above_is_in_the_stage(
     foreign = (await create(client, superadmin_header, "/leads", **outside.body))["id"]
     contacted = {"stage_id": sales.contacted}
     changed = {"detail": "A etapa mudou, recarregue a página e tente de novo"}
+    itself = {"detail": "O negócio não pode ficar abaixo dele mesmo"}
     for changes, status, answer in (
         ({"after_lead_id": foreign}, 404, NOT_FOUND),
         ({"after_lead_id": 999}, 404, NOT_FOUND),
         ({"after_lead_id": b, **contacted}, 400, changed),
-        ({"after_lead_id": a, **contacted}, 400, changed),  # ele mesmo ainda não está lá
-        ({"after_lead_id": a}, 400, changed),
+        ({"after_lead_id": a, **contacted}, 400, itself),
+        ({"after_lead_id": a}, 400, itself),
     ):
         for headers in (user_header, superadmin_header):
             refused = await client.patch(f"/leads/{a}", headers=headers, json=changes)

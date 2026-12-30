@@ -1,7 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import case, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user, require_admin
@@ -16,6 +16,7 @@ from app.core.shared_db import (
 )
 from app.modules.pipeline_stages.enums import StageType
 from app.modules.pipeline_stages.model import PipelineStage
+from app.modules.pipeline_stages.service import select_stages
 from app.modules.pipeline_stages.view import (
     PipelineStageCreate,
     PipelineStageOrder,
@@ -63,17 +64,7 @@ def list_pipeline_stages(
     pipeline_id: int,
 ) -> list[PipelineStage]:
     get_company_scoped(db, current, Pipeline, pipeline_id)
-    open_won_lost = case(
-        (PipelineStage.type == StageType.OPEN, 0), (PipelineStage.type == StageType.WON, 1), else_=2
-    )
-    query = (
-        select(PipelineStage)
-        .where(PipelineStage.pipeline_id == pipeline_id)
-        .order_by(open_won_lost, PipelineStage.sort, PipelineStage.id)
-        .limit(page.limit)
-        .offset(page.offset)
-    )
-    return list(db.scalars(query))
+    return list(db.scalars(select_stages(pipeline_id).limit(page.limit).offset(page.offset)))
 
 
 @controller.put("/order", status_code=204)

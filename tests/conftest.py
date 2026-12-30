@@ -80,6 +80,19 @@ def engine(request: pytest.FixtureRequest) -> Iterator[Engine]:
     engine.dispose()
 
 
+# o SQL que chega ao banco
+@pytest.fixture
+def queries(engine: Engine) -> Iterator[list[str]]:
+    sent: list[str] = []
+
+    def record(*args) -> None:
+        sent.append(args[2])
+
+    event.listen(engine, "before_cursor_execute", record)
+    yield sent
+    event.remove(engine, "before_cursor_execute", record)
+
+
 @pytest.fixture
 async def client(engine: Engine) -> AsyncIterator[AsyncClient]:
     sessions = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)

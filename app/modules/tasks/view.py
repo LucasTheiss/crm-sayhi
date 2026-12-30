@@ -10,7 +10,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.core.types import LeadOrContact, Name
+from app.core.types import LeadOrContact, Name, NullIfBlank
 from app.modules.tasks.enums import TaskType
 
 
@@ -41,14 +41,14 @@ class TaskCreate(LeadOrContact):
 
 
 class TaskUpdate(BaseModel):
-    lead_id: int | None = None
-    contact_id: int | None = None
+    lead_id: Annotated[int | None, NullIfBlank] = None
+    contact_id: Annotated[int | None, NullIfBlank] = None
     responsible_user_id: int | None = None
     type: TaskType | None = None
     text: Name | None = Field(default=None, max_length=255)
     due_at: DueAt | None = None
     is_completed: bool | None = None
-    result: Name | None = Field(default=None, max_length=255)
+    result: Annotated[Name | None, NullIfBlank] = Field(default=None, max_length=255)
 
     @model_validator(mode="after")
     def lead_or_contact(self) -> Self:

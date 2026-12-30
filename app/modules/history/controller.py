@@ -12,7 +12,7 @@ from app.core.shared_db import (
     get_or_404,
     resolve_company_id,
 )
-from app.core.types import LeadOrContact
+from app.core.types import LeadOrContactFilter
 from app.modules.history.enums import HistoryType
 from app.modules.history.model import History
 from app.modules.history.view import Cursor, HistoryCreate, HistoryUpdate, HistoryView
@@ -61,7 +61,7 @@ def list_timeline(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
     cursor: Annotated[Cursor, Depends()],
-    target: Annotated[LeadOrContact, Query()],
+    target: Annotated[LeadOrContactFilter, Query()],
 ) -> list[History]:
     company_id = get_lead_or_contact(db, current, target).company_id
     query = select(History).filter_by(company_id=company_id, **target.model_dump())

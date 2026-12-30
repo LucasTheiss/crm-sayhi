@@ -97,6 +97,23 @@ async def test_same_tag_twice_is_refused(
 
 
 @pytest.mark.asyncio
+async def test_blank_lead_or_contact_is_the_same_as_null(
+    client: AsyncClient, user_header: dict, own: SimpleNamespace
+) -> None:
+    for blank in ("", "   "):
+        for target, other in (("lead_id", "contact_id"), ("contact_id", "lead_id")):
+            on = {"tag_id": own.tag_id, target: getattr(own, target)}
+            link = await create(client, user_header, "/taggings", **on, **{other: blank})
+            assert link == {"id": link["id"], **on, other: None}, (target, blank)
+            # na volta seguinte, a mesma tag entra de novo
+            await client.delete(f"/taggings/{link['id']}", headers=user_header)
+        nobody = {"tag_id": own.tag_id, "lead_id": blank, "contact_id": blank}
+        refused = await client.post("/taggings", headers=user_header, json=nobody)
+        assert refused.status_code == 422, blank
+        assert "Informe lead_id ou contact_id, só um dos dois" in refused.text
+
+
+@pytest.mark.asyncio
 async def test_validation(client: AsyncClient, user_header: dict, own: SimpleNamespace) -> None:
     lead, contact = {"lead_id": own.lead_id}, {"contact_id": own.contact_id}
     for body in (
@@ -104,10 +121,17 @@ async def test_validation(client: AsyncClient, user_header: dict, own: SimpleNam
         {"tag_id": own.tag_id, **lead, **contact},
         {**lead},
         {"tag_id": None, **lead},
+        {"tag_id": "", **lead},
     ):
         refused = await client.post("/taggings", headers=user_header, json=body)
         assert refused.status_code == 422, body
-    for params in ({}, {**lead, **contact}, {**lead, "limit": 201}, {"lead_id": "x"}):
+    for params in (
+        {},
+        {**lead, **contact},
+        {**lead, "limit": 201},
+        {"lead_id": "x"},
+        {**lead, "contact_id": ""},  # na URL, vazio não conta como ausente
+    ):
         refused = await client.get("/taggings", headers=user_header, params=params)
         assert refused.status_code == 422, params
 

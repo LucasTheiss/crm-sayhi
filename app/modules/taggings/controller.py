@@ -14,7 +14,7 @@ from app.core.shared_db import (
     get_lead_or_contact,
     get_or_404,
 )
-from app.core.types import LeadOrContact
+from app.core.types import LeadOrContactFilter
 from app.modules.taggings.model import Tagging
 from app.modules.taggings.view import TaggingCreate, TaggingView
 from app.modules.tags.model import Tag
@@ -48,7 +48,7 @@ def list_taggings(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
     page: Annotated[Page, Depends()],
-    target: Annotated[LeadOrContact, Query()],
+    target: Annotated[LeadOrContactFilter, Query()],
 ) -> list[Tagging]:
     get_lead_or_contact(db, current, target)
     query = select(Tagging).filter_by(**target.model_dump()).order_by(Tagging.id)

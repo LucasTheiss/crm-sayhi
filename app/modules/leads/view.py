@@ -4,7 +4,7 @@ from typing import Annotated, Any, Self
 
 from pydantic import AfterValidator, BaseModel, Field, model_validator
 
-from app.core.types import Name
+from app.core.types import Name, NullIfBlank
 from app.modules.custom_fields.view import CustomValues
 
 # 1500 vira 1500.00 e -0 vira 0.00, como o banco devolve: POST e PATCH respondem igual ao GET
@@ -17,13 +17,13 @@ Price = Annotated[
 
 class LeadCreate(BaseModel):
     company_id: int | None = None  # só o superadmin informa
-    pipeline_id: int | None = None
-    stage_id: int | None = None
-    contact_id: int | None = None
+    pipeline_id: Annotated[int | None, NullIfBlank] = None
+    stage_id: Annotated[int | None, NullIfBlank] = None
+    contact_id: Annotated[int | None, NullIfBlank] = None
     responsible_user_id: int
-    loss_reason_id: int | None = None
+    loss_reason_id: Annotated[int | None, NullIfBlank] = None
     name: Name = Field(max_length=200)
-    price: Price | None = None
+    price: Annotated[Price | None, NullIfBlank] = None
     custom_fields: CustomValues = {}
 
     @model_validator(mode="after")
@@ -35,11 +35,11 @@ class LeadCreate(BaseModel):
 
 class LeadUpdate(BaseModel):
     stage_id: int | None = None
-    contact_id: int | None = None
+    contact_id: Annotated[int | None, NullIfBlank] = None
     responsible_user_id: int | None = None
-    loss_reason_id: int | None = None
+    loss_reason_id: Annotated[int | None, NullIfBlank] = None
     name: Name | None = Field(default=None, max_length=200)
-    price: Price | None = None
+    price: Annotated[Price | None, NullIfBlank] = None
     custom_fields: CustomValues | None = None
 
 

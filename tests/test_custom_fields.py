@@ -301,31 +301,31 @@ def records(client: AsyncClient, user_header: dict, entity: str, body: dict) -> 
             "text",
             "informe um texto de até 255 caracteres",
             [("Google", "Google"), (" a b ", "a b"), ("x" * 255, "x" * 255)],
-            ["", "   ", "x" * 256, 5, True, ["a"], {"a": 1}],
+            ["x" * 256, 5, True, ["a"], {"a": 1}],
         ),
         (
             "textarea",
             "informe um texto de até 5000 caracteres",
             [("linha 1\nlinha 2", "linha 1\nlinha 2"), ("x" * 5000, "x" * 5000)],
-            ["", "   ", "x" * 5001, 5],
+            ["x" * 5001, 5],
         ),
         (
             "number",
             "informe um número",
             [(0, 0), (-1.5, -1.5), (10**20, 10**20)],
-            ["5", "", True, 10**400, [1]],
+            ["5", True, 10**400, [1]],
         ),
         (
             "date",
             "informe uma data, como em 2026-12-31",
             [("2026-12-31", "2026-12-31"), ("0001-01-01", "0001-01-01")],
-            ["2026-02-30", "31/12/2026", "2026-12-31T00:00:00", "20261231", "0", "", 0, True],
+            ["2026-02-30", "31/12/2026", "2026-12-31T00:00:00", "20261231", "0", 0, True],
         ),
         (
             "checkbox",
             "informe true ou false",
             [(False, False), (True, True)],
-            ["true", "", 0, 1, []],
+            ["true", 0, 1, []],
         ),
         (
             "url",
@@ -342,7 +342,6 @@ def records(client: AsyncClient, user_header: dict, entity: str, body: dict) -> 
                 "www.example.com",
                 "https://",
                 "https://example.com/" + "x" * 2083,
-                "",
                 5,
             ],
         ),
@@ -480,6 +479,45 @@ async def test_patch_changes_only_what_came(
 
 
 @pytest.mark.asyncio
+async def test_blank_is_the_same_as_null_in_every_type(
+    client: AsyncClient, admin_header: dict, records: Records, entity: str
+) -> None:
+    filled = {}
+    for type, value in (
+        ("text", "Google"),
+        ("textarea", "Google"),
+        ("number", 0),
+        ("date", "2026-12-31"),
+        ("checkbox", False),
+        ("url", "https://example.com/"),
+    ):
+        field = await create_field(client, admin_header, entity_type=entity, name=type, type=type)
+        filled[str(field["id"])] = value
+    for type in ("select", "multiselect"):
+        field = await create_field(
+            client, admin_header, **{**SELECT, "entity_type": entity, "name": type, "type": type}
+        )
+        chosen = field["options"][0]["id"]
+        filled[str(field["id"])] = chosen if type == "select" else [chosen]
+
+    record = (await records.post(filled)).json()
+    assert record["custom_fields"] == filled
+    for blank in ("", "   "):
+        empty = dict.fromkeys(filled, blank)
+        await records.patch(record["id"], custom_fields=filled)
+        for answer, status in (
+            (await records.post(empty), 201),
+            (await records.patch(record["id"], custom_fields=empty), 200),
+        ):
+            assert answer.status_code == status, blank
+            saved = answer.json()
+            # só o lead tem updated_at
+            new = {k: saved[k] for k in ("id", "created_at", "updated_at") if k in record}
+            assert saved == {**record, **new, "custom_fields": {}}, (blank, status)
+            assert await records.values(saved["id"]) == {}, (blank, status)
+
+
+@pytest.mark.asyncio
 async def test_required(
     client: AsyncClient, admin_header: dict, records: Records, entity: str
 ) -> None:
@@ -495,8 +533,10 @@ async def test_required(
     for values, detail in (
         ({}, missing_amount),
         ({amount: None, many: chosen}, missing_amount),
+        ({amount: "", many: chosen}, missing_amount),
         ({amount: 0}, missing_many),
         ({amount: 0, many: []}, missing_many),
+        ({amount: 0, many: "   "}, missing_many),
     ):
         refused = await records.post(values)
         assert (refused.status_code, refused.json()) == (400, detail), values
@@ -507,13 +547,22 @@ async def test_required(
     created = await records.post({amount: 0, many: chosen})
     assert created.status_code == 201
     target = created.json()["id"]
-    for values, detail in (({amount: None}, missing_amount), ({many: []}, missing_many)):
+    for values, detail in (
+        ({amount: None}, missing_amount),
+        ({amount: "   "}, missing_amount),
+        ({many: []}, missing_many),
+        ({many: ""}, missing_many),
+    ):
         refused = await records.patch(target, custom_fields=values)
         assert (refused.status_code, refused.json()) == (400, detail), values
     assert await records.values(target) == {amount: 0, many: chosen}
 
     # registro anterior ao campo: a tela manda o formulário inteiro, com o que ele não tem em nulo
-    for changes in ({"name": "Bia"}, {"custom_fields": {amount: None, many: []}}):
+    for changes in (
+        {"name": "Bia"},
+        {"custom_fields": {amount: None, many: []}},
+        {"custom_fields": {amount: "", many: ""}},
+    ):
         assert (await records.patch(older, **changes)).status_code == 200, changes
     filled = await records.patch(older, custom_fields={amount: 5})
     assert filled.json()["custom_fields"] == {amount: 5}

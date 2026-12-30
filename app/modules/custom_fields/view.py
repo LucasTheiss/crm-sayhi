@@ -2,7 +2,7 @@ from typing import Annotated, Any, Self
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.core.types import Name
+from app.core.types import Name, NullIfBlank
 from app.modules.custom_fields.enums import WITH_OPTIONS, CustomFieldType, EntityType
 
 MAX_OPTIONS = 100
@@ -10,7 +10,7 @@ MAX_OPTIONS = 100
 OptionName = Annotated[Name, Field(max_length=100)]
 # Os valores no body de lead e de contato, pelo id do campo: {"12": "Google"}. O teto é porque cada
 # chave vira um parâmetro da consulta, e com 65536 o Postgres recusa e daria 500.
-CustomValues = Annotated[dict[str, Any], Field(max_length=1000)]
+CustomValues = Annotated[dict[str, Annotated[Any, NullIfBlank]], Field(max_length=1000)]
 
 
 # a integração acha a opção pelo nome: com duas iguais, não saberia qual gravar

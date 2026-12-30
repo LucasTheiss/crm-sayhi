@@ -267,6 +267,7 @@ async def test_lost_needs_a_reason_and_only_lost_has_one(
     for changes, detail in (
         ({"stage_id": sales.lost}, missing),
         ({"stage_id": sales.lost, "loss_reason_id": None}, missing),
+        ({"stage_id": sales.lost, "loss_reason_id": ""}, missing),
         ({"stage_id": sales.won, "loss_reason_id": reason_id}, extra),
         ({"loss_reason_id": reason_id}, extra),
     ):
@@ -297,9 +298,48 @@ async def test_null_clears_only_contact_and_price(
 
 
 @pytest.mark.asyncio
+async def test_blank_is_the_same_as_null(
+    client: AsyncClient,
+    user_header: dict,
+    sales: SimpleNamespace,
+    reason_id: int,
+    contact_id: int,
+    body: dict,
+) -> None:
+    lead = await create(client, user_header, "/leads", **body)
+    path = f"/leads/{lead['id']}"
+    filled = {"contact_id": contact_id, "price": "10.00"}
+    filled |= {"stage_id": sales.lost, "loss_reason_id": reason_id}
+    for blank in ("", "   "):
+        optional = dict.fromkeys(("contact_id", "price", "loss_reason_id"), blank)
+        for place in (
+            {"stage_id": sales.new, "pipeline_id": blank},
+            {"stage_id": blank, "pipeline_id": sales.id},
+        ):
+            created = await create(client, user_header, "/leads", **{**body, **optional, **place})
+            new = {field: created[field] for field in ("id", "created_at", "updated_at")}
+            assert created == {**lead, **new}, place
+        nowhere = {**body, "stage_id": blank, "pipeline_id": blank}
+        refused = await client.post("/leads", headers=user_header, json=nowhere)
+        assert refused.status_code == 422, blank
+        assert "Informe stage_id ou pipeline_id, só um dos dois" in refused.text
+
+        # o motivo da perda fica, como com nulo
+        before = (await client.patch(path, headers=user_header, json=filled)).json()
+        updated = await client.patch(path, headers=user_header, json=optional)
+        assert updated.status_code == 200, blank
+        cleared = {"contact_id": None, "price": None, "updated_at": updated.json()["updated_at"]}
+        assert updated.json() == {**before, **cleared}, blank
+        assert (await client.get(path, headers=user_header)).json() == updated.json(), blank
+
+
+@pytest.mark.asyncio
 async def test_validation(client: AsyncClient, user_header: dict, body: dict) -> None:
     path = f"/leads/{(await create(client, user_header, '/leads', **body))['id']}"
     for changes in (
+        # coluna obrigatória: no PATCH, vazio não pode passar por "não mudou nada"
+        {"stage_id": ""},
+        {"responsible_user_id": ""},
         {"name": ""},
         {"name": "   "},
         {"name": "x" * 201},

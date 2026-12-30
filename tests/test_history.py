@@ -617,6 +617,25 @@ async def test_comments(
 
 
 @pytest.mark.asyncio
+async def test_blank_lead_or_contact_is_the_same_as_null(
+    client: AsyncClient, user_header: dict, own: SimpleNamespace
+) -> None:
+    for blank in ("", "   "):
+        for target, other in (("lead_id", "contact_id"), ("contact_id", "lead_id")):
+            body = {target: getattr(own, target), "text": "Oi"}
+            plain, comment = [
+                await create(client, user_header, "/history", **body, **{other: empty})
+                for empty in (None, blank)
+            ]
+            new = {"id": comment["id"], "created_at": comment["created_at"]}
+            assert comment == {**plain, **new}, (target, blank)
+        nobody = {"lead_id": blank, "contact_id": blank, "text": "Oi"}
+        refused = await client.post("/history", headers=user_header, json=nobody)
+        assert refused.status_code == 422, blank
+        assert "Informe lead_id ou contact_id, só um dos dois" in refused.text
+
+
+@pytest.mark.asyncio
 async def test_automatic_event_never_changes(
     client: AsyncClient, superadmin_header: dict, admin_header: dict, own: SimpleNamespace
 ) -> None:
@@ -691,7 +710,12 @@ async def test_validation(
             f"/history/{longest['id']}", headers=superadmin_header, json={"text": changed}
         )
         assert refused.status_code == 422, changed
-    for params in ({}, {**lead, **contact}, {"lead_id": "x"}):
+    for params in (
+        {},
+        {**lead, **contact},
+        {"lead_id": "x"},
+        {**lead, "contact_id": ""},  # na URL, vazio não conta como ausente
+    ):
         refused = await client.get("/history", headers=user_header, params=params)
         assert refused.status_code == 422, params
 

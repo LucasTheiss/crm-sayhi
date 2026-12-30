@@ -84,9 +84,30 @@ async def test_only_phone_and_email_are_optional(
 
 
 @pytest.mark.asyncio
+async def test_blank_phone_and_email_are_saved_as_null(
+    client: AsyncClient, user_header: dict, body: dict
+) -> None:
+    empty = {"phone": None, "email": None}
+    for blank in ("", "   "):
+        contact = await create_contact(client, user_header, body)
+        path = f"/contacts/{contact['id']}"
+        changes = dict.fromkeys(empty, blank)
+        updated = await client.patch(path, headers=user_header, json=changes)
+        assert updated.status_code == 200, blank
+        assert updated.json() == {**contact, **empty}, blank
+        assert (await client.get(path, headers=user_header)).json() == updated.json(), blank
+
+        created = await create_contact(client, user_header, {**body, **changes})
+        new = {"id": created["id"], "created_at": created["created_at"]}
+        assert created == {**contact, **empty, **new}, blank
+
+
+@pytest.mark.asyncio
 async def test_validation(client: AsyncClient, user_header: dict, body: dict) -> None:
     path = f"/contacts/{(await create_contact(client, user_header, body))['id']}"
     for changes in (
+        # coluna obrigatória: no PATCH, vazio não pode passar por "não mudou nada"
+        {"responsible_user_id": ""},
         {"name": ""},
         {"name": "   "},
         {"name": "x" * 201},
@@ -128,8 +149,8 @@ async def test_email_is_unique_within_company(
     assert repeated.json() == {"detail": "Já existe um contato com esse e-mail"}
 
     # contato sem e-mail não repete ninguém
-    await create_contact(client, user_header, {**body, "email": None})
-    other = await create_contact(client, user_header, {**body, "email": None})
+    for empty in (None, None, "", ""):
+        other = await create_contact(client, user_header, {**body, "email": empty})
     updated = await client.patch(
         f"/contacts/{other['id']}", headers=user_header, json={"email": body["email"]}
     )

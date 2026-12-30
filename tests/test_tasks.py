@@ -145,6 +145,37 @@ async def test_task_always_has_a_lead_or_a_contact(
         assert refused.status_code == 422, (method, wrong)
 
 
+@pytest.mark.asyncio
+async def test_blank_is_the_same_as_null(
+    client: AsyncClient, user_header: dict, own: SimpleNamespace, body: dict
+) -> None:
+    task = await create(client, user_header, "/tasks", **body)
+    path = f"/tasks/{task['id']}"
+    on_contact = {"lead_id": None, "contact_id": own.contact_id}
+    moved = {**on_contact, "result": "Fechou"}
+    for blank in ("", "   "):
+        for sent, saved in (
+            ({"contact_id": blank}, {}),
+            ({"lead_id": blank, "contact_id": own.contact_id}, on_contact),
+        ):
+            created = await create(client, user_header, "/tasks", **{**body, **sent})
+            assert created == {**task, **saved, "id": created["id"]}, sent
+        nobody = {**body, "lead_id": blank, "contact_id": blank}
+        refused = await client.post("/tasks", headers=user_header, json=nobody)
+        assert refused.status_code == 422, blank
+        assert "Informe lead_id ou contact_id, só um dos dois" in refused.text
+
+        for changes, saved in (
+            ({**moved, "lead_id": blank}, moved),
+            ({"lead_id": blank, "contact_id": blank}, moved),
+            ({"lead_id": own.lead_id, "contact_id": blank, "result": blank}, {}),
+        ):
+            updated = await client.patch(path, headers=user_header, json=changes)
+            assert updated.status_code == 200, changes
+            assert updated.json() == {**task, **saved}, changes
+            assert (await client.get(path, headers=user_header)).json() == updated.json(), changes
+
+
 # a API recusa antes; o CHECK protege de quem grava por fora dela
 @pytest.mark.asyncio
 async def test_database_refuses_task_without_one_target(
@@ -195,6 +226,10 @@ async def test_list_is_nearest_first_and_filters_add_up(
 async def test_validation(client: AsyncClient, user_header: dict, body: dict) -> None:
     path = f"/tasks/{(await create(client, user_header, '/tasks', **body))['id']}"
     for changes in (
+        # coluna obrigatória: no PATCH, vazio não pode passar por "não mudou nada"
+        {"responsible_user_id": ""},
+        {"type": ""},
+        {"due_at": ""},
         {"text": ""},
         {"text": "   "},
         {"text": "x" * 256},
@@ -211,9 +246,9 @@ async def test_validation(client: AsyncClient, user_header: dict, body: dict) ->
         updated = await client.patch(path, headers=user_header, json=changes)
         assert updated.status_code == 422, changes
 
-    for result in ("", "   ", "x" * 256):
-        refused = await client.patch(path, headers=user_header, json={"result": result})
-        assert refused.status_code == 422, result
+    for changes in ({"is_completed": ""}, {"result": "x" * 256}):
+        refused = await client.patch(path, headers=user_header, json=changes)
+        assert refused.status_code == 422, changes
 
     for field in ("responsible_user_id", "type", "text", "due_at"):
         missing = {k: v for k, v in body.items() if k != field}

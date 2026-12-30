@@ -35,7 +35,7 @@ Use os helpers de `app/core/shared_db.py`; não escreva `select` com filtro de e
 - Toda lista é paginada por `Page`: `?limit=` (50, até 200) e `?offset=`. O corpo é a lista, sem envelope. Só `history` usa cursor (`?before_id=`), porque recebe linha no topo o tempo todo.
 - Depois de `commit_or_409`, devolva o objeto sem `db.refresh`, em POST e PATCH: outro pedido pode ter excluído a linha, e reler daria 500.
 - Outra empresa responde 404, igual a inexistente. 403 confirmaria que o id existe.
-- Todo id do body (`contact_id`, `stage_id`, `responsible_user_id`) é conferido, em POST e PATCH. Sem isso, um lead aponta para contato de outro cliente.
+- Todo id do body (`contact_id`, `stage_id`, `responsible_user_id`) é conferido, em POST e PATCH: `get_or_404` sozinho não olha a empresa. Sem isso, um lead aponta para contato de outro cliente.
 - Tabela sem `company_id` (`pipeline_stages`, `taggings`): busque o pai com `get_company_scoped` antes de ler ou gravar.
 
 ## Schemas (`view.py`)
@@ -84,6 +84,10 @@ O evento é gravado sozinho, no commit da mudança: `app/modules/history/service
 - Model novo entra em `EVENTS`, nesse arquivo, ou na lista dos que ficam de fora, em `tests/test_history.py`. Configuração da empresa é uma linha: `Model: _configuration(Model)`.
 - PATCH e DELETE dessas tabelas usam `lock=True`: o valor de antes sai do que foi lido.
 - `update()` e `delete()` em massa e `ON DELETE CASCADE` passam por fora: grave o evento à mão.
+
+## Campos personalizados
+
+`custom_fields` do body nunca vai direto para o model. Passe por `app/modules/custom_fields/service.py`: `new_values` ao criar lead ou contato, `get_with_new_values` ao editar. As duas conferem o tipo e travam a definição antes do registro; ao contrário, editar o lead e excluir o campo juntos dá deadlock.
 
 ## Imports
 

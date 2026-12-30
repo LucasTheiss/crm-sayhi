@@ -1,6 +1,6 @@
 ---
 name: new-module
-description: Cria ou completa um módulo da API no padrão do CRM, com model, migration, schemas, rotas e testes. Use para implementar contacts, leads, tasks, pipelines, tags, history ou qualquer CRUD, entidade ou tabela nova em app/modules/.
+description: Cria um módulo da API no padrão do CRM, com model, migration, schemas, rotas e testes. Use para qualquer CRUD, entidade ou tabela nova em app/modules/.
 ---
 
 # Módulo da API

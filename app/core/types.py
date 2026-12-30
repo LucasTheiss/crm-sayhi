@@ -32,7 +32,7 @@ class LeadOrContact(BaseModel):
         return self
 
 
-# na URL, vazio é erro, como em toda lista: `/tasks?lead_id=` sem filtro traria a empresa inteira
+# na URL, id vazio é erro, como em `/tasks?lead_id=`: sem o filtro, viria a empresa inteira
 class LeadOrContactFilter(LeadOrContact):
     lead_id: int | None = None
     contact_id: int | None = None

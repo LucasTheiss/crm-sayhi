@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
 from fastapi import HTTPException
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.rate_limit import check_rate_limit
@@ -41,6 +41,9 @@ def issue_token(db: Session, user: User, type: TokenType, new_email: str | None 
 
 
 def consume_token(db: Session, token: str, type: TokenType) -> UserToken:
+    # trava a pessoa antes do link, a ordem de PATCH e DELETE /users: ao contrário dá deadlock
+    owner = select(User.id).join(UserToken).where(UserToken.token_hash == _hash(token))
+    db.execute(owner.with_for_update(of=User, key_share=True))
     now = datetime.now(UTC)
     # um UPDATE só: dois pedidos ao mesmo tempo não usam o mesmo token
     used: UserToken | None = db.scalar(

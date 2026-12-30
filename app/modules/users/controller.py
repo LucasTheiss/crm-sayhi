@@ -221,7 +221,7 @@ def update_user(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
 ) -> User:
-    user = get_company_scoped(db, current, User, user_id)
+    user = get_company_scoped(db, current, User, user_id, lock=True)
     fields = body.model_dump(exclude_unset=True, exclude={"current_password"})
     changes = {k: v for k, v in fields.items() if v is not None}
     if not set(changes) <= _allowed_user_fields(current, user):
@@ -262,13 +262,13 @@ def delete_user(
             status_code=400,
             detail="Você não pode excluir a própria conta, entre em contato com o suporte",
         )
-    user = get_company_scoped(db, current, User, user_id)
+    user = get_company_scoped(db, current, User, user_id, lock=True)
     if user.role == "admin" and not is_superadmin(current):
         raise HTTPException(
             status_code=403,
             detail="Sem permissão para excluir admins, entre em contato com o suporte",
         )
-    # trava os tokens antes do usuário, na ordem das outras rotas: ao contrário dá deadlock
+    # quem pede um link segura o antigo e espera o usuário: excluir sem travar os links dá deadlock
     revoke_tokens(db, user)
     db.delete(user)
     commit_or_409(db, "Usuário em uso, desative em vez de excluir")

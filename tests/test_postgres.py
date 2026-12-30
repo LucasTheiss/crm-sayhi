@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from decimal import Decimal
 from functools import partial
+from itertools import count, product
 
 import pytest
 from docker.errors import DockerException
@@ -16,6 +17,7 @@ from sqlalchemy import Engine, create_engine, event, func, select, text, update
 from sqlalchemy.orm import Session
 from testcontainers.community.postgres import PostgresContainer
 
+from app.core.auth import access_token
 from app.core.database import Base
 from app.modules import (
     Company,
@@ -37,7 +39,12 @@ from app.modules.custom_fields.service import (
 )
 from app.modules.custom_fields.view import OptionUpdate
 from app.modules.users.enums import TokenType
-from app.modules.users.service import issue_token
+from app.modules.users.service import (
+    change_email,
+    change_password,
+    consume_token,
+    issue_token,
+)
 
 
 @pytest.fixture(scope="module")
@@ -153,6 +160,80 @@ async def test_reset_link_works_once_at_the_same_time(
         *(client.post("/users/reset-password", json=body) for _ in range(5))
     )
     assert sorted(r.status_code for r in answers) == [204, 400, 400, 400, 400]
+
+
+# quem usa o link segura ele, e só no commit revoga os outros e grava o usuário
+@pytest.mark.asyncio
+async def test_account_changed_while_its_link_is_used(
+    client: AsyncClient, db: Session, superadmin_header: dict, test_company: dict
+) -> None:
+    numbers = count()
+
+    # dois links pendentes, e o usado é o mais novo: quem revoga os dois passa antes pelo outro
+    def create_user(type: TokenType) -> tuple[User, str]:
+        email = f"ana{next(numbers)}@example.com"
+        user = User(name="Ana", email=email, password_hash="x", company_id=test_company["id"])
+        db.add(user)
+        db.flush()
+        [other] = set(TokenType) - {type}
+        issue_token(db, user, other)
+        token = issue_token(db, user, type, f"novo-{email}")
+        db.commit()
+        return user, token
+
+    links = (
+        (
+            TokenType.PASSWORD_RESET,
+            "/users/reset-password",
+            lambda user: change_password(db, user, "nova12345"),
+        ),
+        (
+            TokenType.EMAIL_CHANGE,
+            "/users/me/email/confirm",
+            lambda user: change_email(db, user, f"novo-{user.email}"),
+        ),
+    )
+    edits = (("PATCH", {"is_active": False}, 200), ("DELETE", None, 204))
+    for (type, url, use), (method, body, done) in product(links, edits):
+        user, token = create_user(type)
+        consume_token(db, token, type)
+        event.listen(db, "before_commit", lambda _: use(user), once=True)
+        path = f"/users/{user.id}"
+        changed = await patch_before_commit(client, db, path, superadmin_header, body, method)
+        assert changed.status_code == done, (url, method, changed.text)
+
+        # os dois pela API: quem chega primeiro varia, então repete
+        for _ in range(5):
+            user, token = create_user(type)
+            headers = {"Authorization": f"Bearer {access_token(user)}"}
+            link = {"token": token, "password": "nova12345"}
+            used, changed = await asyncio.gather(
+                client.post(url, headers=headers, json=link),
+                client.request(method, f"/users/{user.id}", headers=superadmin_header, json=body),
+            )
+            # 400: o link já tinha sido revogado; 401: a conta já não entrava
+            assert used.status_code in (200, 204, 400, 401), (url, method, used.text)
+            assert changed.status_code == done, (url, method, changed.text)
+
+
+# pedir outro link segura o antigo, e gravar o novo confere o usuário que o pedido já travou
+@pytest.mark.asyncio
+async def test_account_changed_while_another_link_is_requested(
+    client: AsyncClient, db: Session, superadmin_header: dict, user_header: dict
+) -> None:
+    user = db.query(User).filter_by(email="user@example.com").one()
+    for method, path, status in (
+        ("POST", "/users/reset-password", 400),
+        ("PATCH", f"/users/{user.id}", 200),
+        ("DELETE", f"/users/{user.id}", 204),
+    ):
+        old = issue_token(db, user, TokenType.PASSWORD_RESET)
+        db.commit()
+        issue_token(db, user, TokenType.PASSWORD_RESET)
+        # um body só para todas: cada rota ignora o campo que não é dela
+        body = {"token": old, "password": "nova12345", "is_active": False}
+        answer = await patch_before_commit(client, db, path, superadmin_header, body, method)
+        assert answer.status_code == status, (method, answer.text)
 
 
 @pytest.mark.asyncio

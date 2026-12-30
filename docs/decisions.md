@@ -117,6 +117,13 @@ Os números são de 2026-12-24, os de funil, lead, tarefa, histórico e campo pe
 - **Custo:** o e-mail continua ocupado: quem volta é reativado, não cadastrado de novo. Os dados pessoais ficam, e um pedido de exclusão (LGPD) vai exigir anonimizar à mão.
 - **Rever quando:** chegar o primeiro pedido desses.
 
+### Primeira versão na VPS da Hostinger, com o EasyPanel
+
+- **Em vez de:** AWS desde o começo, com ECS, balanceador e RDS.
+- **Motivo:** o menor conjunto na AWS custa uns US$ 80 por mês em São Paulo: Fargate de 0,25 vCPU e 0,5 GB, US$ 15; balanceador, 25; IPs públicos, 11; RDS `db.t4g.micro` com 20 GB, 29 ([lista de preços](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/sa-east-1/index.csv), dezembro de 2026). Ainda não há cliente, e a API só roda em um processo, então o crescimento automático da AWS não traria nada. A VPS já existe, a API parada usa 96 MB de RAM, e o [EasyPanel](https://easypanel.io/docs/services/app) cuida de HTTPS e deploy.
+- **Custo:** a VPS também roda o n8n dos clientes: se ela cair ou ficar sem memória, tudo cai junto. O backup é por nossa conta: cópia diária do banco fora da VPS, com a restauração testada.
+- **Rever quando:** entrar o primeiro cliente pagante. O banco vai para o RDS, que faz o backup sozinho, porque perder o dado do cliente não tem volta. A API vai junto: cada pedido faz várias consultas, e a rede entre dois provedores pesaria em todas. A mudança é levar os mesmos containers e um `pg_dump`.
+
 ## Regras de negócio
 
 | Regra | Motivo | Custo aceito |
@@ -200,7 +207,8 @@ Os números são de 2026-12-24, os de funil, lead, tarefa, histórico e campo pe
 | Node 26, no CI e na receita de telas | É a LTS atual, com suporte até 2029-04-30 ([calendário](https://github.com/nodejs/release)). A 22 sai de suporte em 2027-04-30, e trocar agora, sem tela nenhuma, não quebra nada: `npm ci` e `npm run build` passam nela | Quem tem Node mais antigo instala o 26 antes de mexer no frontend |
 | shadcn/ui (Radix, preset Nova) sobre Tailwind *(proposta)* | O código do componente fica no repo, então o visual muda sem brigar com a biblioteca, e teclado e leitor de tela vêm prontos do Radix. MUI e Ant trazem aparência própria, difícil de desfazer | Correção não chega por `npm update`: é trazer e conferir à mão |
 | `react-router` em modo declarativo *(proposta)* | Buscar dado já é do TanStack Query, com cache e erro; os outros modos têm loaders que fariam o mesmo trabalho de novo | A tela só começa a buscar depois de montar, e parâmetro de URL é texto sem tipo |
-| Tela e API no mesmo endereço, com a API em `/api`; em desenvolvimento, pelo proxy do Vite *(proposta)* | Sem CORS, não há lista de origens para manter nem pedido `OPTIONS` extra, e um cookie de sessão funciona sem liberar envio entre sites | Em produção alguém tem de servir os dois juntos: ver Em aberto |
+| Tela e API no mesmo endereço, com a API em `/api`; em desenvolvimento, pelo proxy do Vite *(proposta)* | Sem CORS, não há lista de origens para manter nem pedido `OPTIONS` extra, e um cookie de sessão funciona sem liberar envio entre sites | Em produção alguém tem de servir os dois juntos: a linha abaixo |
+| Na VPS, um container com Caddy entrega a tela e repassa `/api` para o container da API, sem o prefixo *(proposta)* | O EasyPanel roteia por domínio e caminho, mas a documentação dele não diz como tirar o prefixo. No Caddy a regra fica no repo, e a mesma imagem serve na AWS. Pôr a tela dentro da API juntaria dois deploys: corrigir um texto reiniciaria a API. Isso zera a contagem de tentativas e, sem a opção de deploy sem parada do EasyPanel, recusa os pedidos que chegam durante a troca | Um container a mais. São dois proxies na frente: o uvicorn precisa de `--forwarded-allow-ips`, e o Caddy, de `trusted_proxies`. Sem isso todos chegam com o mesmo IP, dividem o limite de pedidos, e a API responde 429 para todo mundo |
 
 ## Em aberto
 
@@ -209,7 +217,6 @@ Pergunte antes de escolher.
 - **Ordem dos cards dentro da etapa.** Hoje, o lead mais novo primeiro. **Recomendado:** ordem livre, em que o card fica onde a pessoa soltar. Cada lead tem um responsável só, então um vendedor não desfaz a ordem do outro, que era o motivo contra. Pede uma coluna de posição em `leads`. Lead novo, ou movido sem posição (pelo n8n, por exemplo), entra no topo. Custo: a ordem é uma só para a empresa, e o vendedor vê a que o gerente arrumar. Trava a rota do quadro.
 - **Nome do lead e do contato nas listas.** `GET /tasks` devolve só os ids de lead e contato, e `GET /leads`, só o do contato: a tela faria uma chamada por linha. **Recomendado:** as listas trazem também `lead_name` e `contact_name`, como `history` já faz com `author_name`. Só esses: responsável, etapa e funil são poucos, e a tela carrega uma vez. Custo: uma leitura a mais por linha, também para a integração que só quer os ids.
 - Cor da marca (`--primary` fica neutro) e tema padrão, claro ou escuro.
-- Como o frontend é servido em produção e quem atende `/api`. Com proxy na frente, o uvicorn precisa de `--forwarded-allow-ips`; sem isso todos chegam com o mesmo IP, dividem o limite geral, e a API inteira responde 429 para todo mundo. Resolver antes do primeiro deploy.
 
 ### Módulos parados
 

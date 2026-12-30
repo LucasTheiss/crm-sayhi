@@ -32,7 +32,7 @@ OpenAPI, gerado automaticamente pelo FastAPI
 Fase AWS (depois)
 
 RDS (Postgres), S3 (anexos), SQS com Lambda em Python (e-mails e tarefas assíncronas)
-ECS Fargate ou App Runner (API), CloudWatch (logs)
+ECS Fargate (API), CloudWatch (logs)
 boto3
 
 Fase IA (opcional, por último)

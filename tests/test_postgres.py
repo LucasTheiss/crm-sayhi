@@ -397,7 +397,7 @@ def test_lead_checks_the_pipeline_before_the_stage(migrated: Engine) -> None:
 # o "antes" do evento sai do que foi lido: sem trava, seria o de antes do outro pedido
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "model", [Lead, Contact, Task, Pipeline, PipelineStage, Tag, LossReason, CustomField]
+    "model", [Lead, Contact, Task, Pipeline, PipelineStage, Tag, LossReason, CustomField, User]
 )
 async def test_event_starts_from_what_the_other_request_left(
     client: AsyncClient, db: Session, admin_header: dict, user_header: dict, model: type[Base]
@@ -408,6 +408,7 @@ async def test_event_starts_from_what_the_other_request_left(
     # um body só para todos: cada rota ignora o campo que não é dela
     body = {"name": "Ana", "color": "#ff0000", "pipeline_id": lead["pipeline_id"]}
     body |= {"responsible_user_id": admin_id, "entity_type": "lead", "type": "text"}
+    body |= {"email": "ana@example.com", "password": "secret123"}
     if model is Task:
         body |= {"lead_id": lead["id"], "type": "call", "text": "Ligar"}
         body["due_at"] = "2026-12-31T15:00:00Z"
@@ -419,6 +420,7 @@ async def test_event_starts_from_what_the_other_request_left(
         Lead: ("price", Decimal("10.00"), "20.00"),
         Contact: ("responsible_user_id", user_id, admin_id),
         Task: ("due_at", datetime(2027, 1, 1, tzinfo=UTC), "2027-01-02T00:00:00Z"),
+        User: ("is_active", False, True),
     }.get(model, ("name", "Bia", "Carla"))
     setattr(record, field, first)
     db.flush()
@@ -443,6 +445,42 @@ async def test_event_starts_from_what_the_other_request_left(
     listed = await client.get(f"/history{query}&limit=200", headers=admin_header)
     events = [row for row in listed.json() if row["type"] in ("deleted", "task_deleted")]
     assert len([row for row in events if row["payload"]["record"]["table"] == table]) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("field", "old", "new"), [("role", "user", "admin"), ("is_active", True, False)]
+)
+async def test_user_changed_twice_at_the_same_time(
+    client: AsyncClient,
+    db: Session,
+    superadmin_header: dict,
+    user_header: dict,
+    field: str,
+    old: str | bool,
+    new: str | bool,
+) -> None:
+    user = db.query(User).filter_by(email="user@example.com").one()
+    # os dois pedem o mesmo, e depois um desfaz a mudança que o outro repete
+    for value in (new, old):
+        setattr(user, field, value)
+        db.flush()
+        path, changes = f"/users/{user.id}", {field: new}
+        changed = await patch_before_commit(client, db, path, superadmin_header, changes)
+        assert changed.json()[field] == new
+
+    url = f"/history/company?company_id={user.company_id}"
+    listed = (await client.get(url, headers=superadmin_header)).json()
+    superadmin = (await client.get("/users/me", headers=superadmin_header)).json()["id"]
+    # sem trava, o segundo repetia o evento do primeiro, ou achava que não havia o que mudar
+    assert [
+        (row["author_id"], row["payload"]["before"], row["payload"]["after"]) for row in listed
+    ] == [
+        (superadmin, {field: old}, {field: new}),
+        (None, {field: new}, {field: old}),  # `db` não tem autor
+        (None, {field: old}, {field: new}),
+        (superadmin, {}, {"role": "user", "is_active": True}),
+    ]
 
 
 @pytest.mark.asyncio
@@ -604,6 +642,7 @@ async def test_custom_values_come_back_as_they_were_sent(
 
 @pytest.mark.asyncio
 async def test_custom_field_events(client: AsyncClient, admin_header: dict) -> None:
+    before = (await client.get("/history/company", headers=admin_header)).json()
     options = ["Google", "Evento"]
     field = await create_field(client, admin_header, type="select", options=options, required=True)
     path = f"/custom_fields/{field['id']}"
@@ -617,7 +656,8 @@ async def test_custom_field_events(client: AsyncClient, admin_header: dict) -> N
     values = {k: v for k, v in field.items() if k not in ("id", "company_id")}
     old = {name: field[name] for name in changes}
     listed = (await client.get("/history/company", headers=admin_header)).json()
-    assert [(row["type"], row["payload"]) for row in reversed(listed)] == [
+    assert listed[3:] == before
+    assert [(row["type"], row["payload"]) for row in reversed(listed[:3])] == [
         ("created", {"before": {}, "after": values, "record": {**record, "name": "Origem"}}),
         ("updated", {"before": old, "after": changes, "record": record}),
         ("deleted", {"before": {**values, **changes}, "after": {}, "record": record}),

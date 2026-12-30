@@ -16,6 +16,7 @@ from app.modules.pipeline_stages.model import PipelineStage
 from app.modules.pipelines.model import Pipeline
 from app.modules.tags.model import Tag
 from app.modules.tasks.model import Task
+from app.modules.users.model import User
 
 
 # configuração da empresa: todas as colunas, menos o id e as FKs
@@ -63,6 +64,10 @@ EVENTS: dict[type[Base], dict[HistoryType, tuple[str, ...]]] = {
     Tag: _configuration(Tag),
     LossReason: _configuration(LossReason),
     CustomField: _configuration(CustomField),
+    # nunca _configuration(User): levaria o e-mail e o hash da senha para o histórico
+    User: dict.fromkeys(
+        (HistoryType.CREATED, HistoryType.UPDATED, HistoryType.DELETED), ("role", "is_active")
+    ),
 }
 DELETIONS = (HistoryType.DELETED, HistoryType.TASK_DELETED)
 
@@ -107,6 +112,8 @@ def _add(
     before: Iterable[str] = (),
     after: Iterable[str] = (),
 ) -> None:
+    if isinstance(record, User) and record.company_id is None:
+        return  # conta de superadmin não é de empresa nenhuma
     payload: dict[str, Any] = {
         "before": _values(session, record, before, old=True),
         "after": _values(session, record, after),

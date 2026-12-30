@@ -14,7 +14,7 @@
 | `custom_fields` | Definição dos campos opcionais por entidade. Valores ficam em `custom_fields` (jsonb) no lead/contato. |
 | `tags` / `taggings` | Etiquetas de lead ou contato. |
 | `tasks` | Tarefas com prazo e responsável, ligadas a um lead ou contato. |
-| `history` | Timeline de lead e contato: comentários manuais e eventos automáticos (mudança de etapa, valor, responsável). E eventos da empresa: mudança de configuração, e lead ou contato excluído. |
+| `history` | Timeline de lead e contato: comentários manuais e eventos automáticos (mudança de etapa, valor, responsável). E eventos da empresa: mudança de configuração e de usuário, e lead ou contato excluído. |
 | `loss_reasons` | Motivos de perda, exigidos quando o lead vai para a etapa `lost`. |
 
 ## Diagrama
@@ -194,6 +194,7 @@ erDiagram
   | `task_changed` | Lead ou contato da tarefa; se ela trocou, os dois | Só o que mudou: `due_at`, `responsible_user`, `lead`, `contact`. Texto e tipo não gravam |
   | `task_deleted` | Lead ou contato da tarefa | `type`, `text`, `due_at`, `responsible_user`, `is_completed`, `result`. Tarefa que sai junto com o lead ou contato não grava |
   | `created`, `updated`, `deleted` | Empresa: funil, etapa, tag, motivo de perda, campo personalizado | As colunas do registro, sem ids; em `updated`, só as que mudaram |
+  | `created`, `updated`, `deleted` | Empresa: usuário | `role`, `is_active`; em `updated`, só o que mudou. Nome, e-mail, senha e conta de superadmin não gravam |
   | `deleted` | Empresa: lead, contato | `name` e, no lead, `price` |
 
 - **Campos personalizados:** definição em `custom_fields`; valor em `leads.custom_fields` / `contacts.custom_fields` (jsonb, índice GIN). A chave é o `id` do campo, `{"12": "Google"}`, e campo sem valor não tem chave. `type` e `entity_type` não mudam depois de criados. Campo `required` é exigido ao criar o lead ou contato, e o valor que já existe não pode ser apagado; registro anterior ao campo continua editável sem ele. Excluir o campo apaga o valor dele em todos os leads ou contatos; tirar uma opção, só o de quem a usava. As duas limpezas são definitivas e não mudam `updated_at`.

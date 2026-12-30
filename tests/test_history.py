@@ -102,7 +102,7 @@ async def outside(
 
 # model novo entra em EVENTS ou aqui: sem isso, a mudança dele não deixaria rastro
 def test_every_model_is_tracked_or_left_out_on_purpose() -> None:
-    left_out = {Company, History, Tagging, User, UserToken}
+    left_out = {Company, History, Tagging, UserToken}
     assert {mapper.class_ for mapper in Base.registry.mappers} == EVENTS.keys() ^ left_out
 
 
@@ -354,6 +354,7 @@ async def test_configuration(
 async def test_pipeline_is_recorded_with_its_stages(
     client: AsyncClient, admin_header: dict, admin: dict
 ) -> None:
+    before = await history(client, admin_header, "/company")
     pipeline = await create(client, admin_header, "/pipelines", name="Vendas")
     stages = await get_stages(client, admin_header, pipeline)
     deleted = await client.delete(f"/pipelines/{pipeline['id']}", headers=admin_header)
@@ -370,9 +371,62 @@ async def test_pipeline_is_recorded_with_its_stages(
         for record, row in records
     ]
     assert await history(client, admin_header, "/company") == [
+        *before,
         *(line(admin, "created", {}, values, record=record) for record, values in events),
         *(line(admin, "deleted", values, {}, record=record) for record, values in events),
     ]
+
+
+@pytest.mark.asyncio
+async def test_user_events(
+    client: AsyncClient, superadmin_header: dict, admin_header: dict, admin: dict
+) -> None:
+    superadmin = (await client.get("/users/me", headers=superadmin_header)).json()
+    superadmin["company_id"] = admin["company_id"]  # o evento é da empresa do usuário, não dele
+    body = {"name": "Ana", "email": "ana@example.com", "password": "secret123"}
+    ana = await create(client, admin_header, "/users", **body)
+    path, common = f"/users/{ana['id']}", {"role": "user", "is_active": True}
+
+    def record(user: dict) -> dict:
+        return {"table": "users", **named(user)}
+
+    events = [
+        line(superadmin, "created", {}, {**common, "role": "admin"}, record=record(admin)),
+        line(admin, "created", {}, common, record=record(ana)),  # sem `role` no pedido
+    ]
+    for changes, before, after in (
+        # sem rastro de propósito, e o valor que já estava
+        ({"name": "Bia"}, {}, {}),
+        ({"email": "bia@example.com"}, {}, {}),
+        ({"password": "nova12345"}, {}, {}),
+        (common, {}, {}),
+        ({"role": "admin"}, {"role": "user"}, {"role": "admin"}),
+        ({"is_active": False}, {"is_active": True}, {"is_active": False}),
+        # tudo num pedido só: o e-mail e o hash da senha não podem ir junto
+        ({**body, **common}, {"role": "admin", "is_active": False}, common),
+    ):
+        ana = await edit(client, superadmin_header, path, **changes)
+        if after:
+            events.append(line(superadmin, "updated", before, after, record=record(ana)))
+        assert await history(client, admin_header, "/company") == events, changes
+
+    assert (await client.delete(path, headers=admin_header)).status_code == 204
+    events.append(line(admin, "deleted", common, {}, record=record(ana)))
+    assert await history(client, admin_header, "/company") == events
+
+
+# a conta não é de empresa nenhuma, e o evento precisa de uma: sem o desvio, daria erro
+@pytest.mark.asyncio
+async def test_superadmin_account_leaves_no_event(
+    client: AsyncClient, db: Session, superadmin_header: dict
+) -> None:
+    other = User(name="Bia", email="bia@example.com", password="secret123", role="admin")
+    db.add(other)
+    db.commit()
+    path = f"/users/{other.id}"
+    await edit(client, superadmin_header, path, is_active=False)
+    assert (await client.delete(path, headers=superadmin_header)).status_code == 204
+    assert db.query(History).count() == 0
 
 
 @pytest.mark.asyncio
@@ -453,7 +507,7 @@ async def test_refused_request_leaves_no_event(
             {
                 "company_id": admin["company_id"],
                 "lead_id": own.lead_id,
-                "responsible_user_id": admin["id"],
+                "responsible_user_id": user["id"],
             },
             {
                 "company_id": outside.company_id,
@@ -464,12 +518,14 @@ async def test_refused_request_leaves_no_event(
     ]
     await edit(client, admin_header, f"/users/{user['id']}", is_active=False)
     postponed = {"due_at": "2027-01-01T15:00:00Z"}
+    ana = {"name": "Ana", "email": "ana@example.com", "password": "secret123"}
 
     async def events() -> list[list[dict]]:
         return [
             await history(client, superadmin_header, query)
             for query in (
                 f"/company?company_id={admin['company_id']}",
+                f"/company?company_id={outside.company_id}",
                 f"?lead_id={own.lead_id}",
                 f"?lead_id={outside.lead_id}",
             )
@@ -484,6 +540,13 @@ async def test_refused_request_leaves_no_event(
         ("PATCH", task, {**postponed, "lead_id": outside.lead_id}, 404),
         ("PATCH", foreign, postponed, 404),
         ("DELETE", foreign, None, 404),
+        ("POST", "/users", {**ana, "email": user["email"]}, 409),
+        ("POST", "/users", {**ana, "role": "admin"}, 403),
+        ("PATCH", f"/users/{user['id']}", {"role": "admin"}, 403),
+        ("PATCH", f"/users/{outside.user_id}", {"is_active": False}, 404),
+        ("DELETE", f"/users/{outside.user_id}", None, 404),
+        ("DELETE", f"/users/{admin['id']}", None, 400),
+        ("DELETE", f"/users/{user['id']}", None, 409),  # responde pela tarefa
     ):
         refused = await client.request(method, path, headers=admin_header, json=changes)
         assert refused.status_code == status, (method, path, changes)
@@ -497,7 +560,7 @@ async def test_change_made_by_a_script(
     tag = Tag(company_id=admin["company_id"], name="Quente", color="#ff0000")
     db.add(tag)
     db.commit()
-    [event] = await history(client, admin_header, "/company")
+    _, event = await history(client, admin_header, "/company")  # o primeiro é o admin criado
     assert (event["author_id"], event["author_name"]) == (None, None)
 
     # a sessão padrão esquece os valores no commit: o evento diria que o antigo já era o novo

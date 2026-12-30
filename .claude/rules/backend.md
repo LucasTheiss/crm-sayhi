@@ -23,7 +23,7 @@ Use os helpers de `app/core/shared_db.py`; não escreva `select` com filtro de e
 
 | Para | Helper |
 |---|---|
-| Listar | `list_company_scoped(db, current, Model, page, company_id)`, com `page: Annotated[Page, Depends()]` na rota. Ordem e filtros são opcionais e vão no fim: `..., Model.id.desc(), stage_id=stage_id`; filtro `None` não filtra. `search=` recebe as condições do texto digitado, montadas no `service.py` do módulo com `app/core/search.py`: veja `search_contacts` |
+| Listar | `list_company_scoped(db, current, Model, page, company_id)`, com `page: Annotated[Page, Depends()]` na rota. Ordem e filtros são opcionais e vão no fim: `..., Model.id.desc(), stage_id=stage_id`; filtro `None` não filtra. `search=` recebe as condições do texto digitado, montadas no `service.py` do módulo com `app/core/search.py`: veja `search_contacts`. `names={"contact_name": Lead.contact_id}` traz por JOIN o nome do registro da FK, e a lista responde com uma `View` própria, como `LeadListView` |
 | Buscar, editar, excluir | `get_company_scoped(db, current, Model, id)`; com `lock=True` ao gravar algo calculado do que foi lido |
 | Empresa do registro novo | `resolve_company_id(db, current, body.company_id)` |
 | Id de FK vindo no body | `assert_same_company(get_or_404(db, Model, id), company_id)` |
@@ -41,7 +41,7 @@ Use os helpers de `app/core/shared_db.py`; não escreva `select` com filtro de e
 
 ## Schemas (`view.py`)
 
-- `XCreate`, `XUpdate`, `XView`. A `View` lista só o que pode sair.
+- `XCreate`, `XUpdate`, `XView`. A `View` lista só o que pode sair. `XListView(XView)` quando a lista traz mais que o registro.
 - Limite igual ao da coluna: `String(100)` pede `max_length=100`.
 - Nome é `Name`, de `app/core/types.py`: tira os espaços das pontas e recusa vazio. E-mail é `Email`, do mesmo arquivo: grava em minúscula. Cor é `str` com `Field(pattern=HEX_COLOR)`, também de lá.
 - Campo opcional do body leva `NullIfBlank`, de `app/core/types.py`: `Annotated[int | None, NullIfBlank] = None`. Vazio vira `null`, porque formulário e n8n mandam `""` no que não foi preenchido. Fica sem ele onde `null` não quer dizer "sem valor", e ali `""` é 422: coluna obrigatória no `XUpdate` (`null` mantém o que está), `company_id` e `id` de opção.

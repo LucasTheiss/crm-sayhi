@@ -500,11 +500,10 @@ async def test_blank_is_the_same_as_null_in_every_type(
         chosen = field["options"][0]["id"]
         filled[str(field["id"])] = chosen if type == "select" else [chosen]
 
-    record = (await records.post(filled)).json()
-    assert record["custom_fields"] == filled
     for blank in ("", "   "):
         empty = dict.fromkeys(filled, blank)
-        await records.patch(record["id"], custom_fields=filled)
+        record = (await records.post(filled)).json()
+        assert record["custom_fields"] == filled
         for answer, status in (
             (await records.post(empty), 201),
             (await records.patch(record["id"], custom_fields=empty), 200),

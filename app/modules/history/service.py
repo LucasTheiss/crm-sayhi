@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, UOWTransaction
 
 from app.core.database import Base
 from app.modules.contacts.model import Contact
+from app.modules.custom_fields.model import CustomField
 from app.modules.history.enums import HistoryType
 from app.modules.history.model import History
 from app.modules.leads.model import Lead
@@ -49,6 +50,7 @@ EVENTS: dict[type[Base], dict[HistoryType, tuple[str, ...]]] = {
     PipelineStage: _configuration(PipelineStage),
     Tag: _configuration(Tag),
     LossReason: _configuration(LossReason),
+    CustomField: _configuration(CustomField),
 }
 
 

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select, text, update
+from sqlalchemy import text, update
 from sqlalchemy.orm import Session
 
 from app.modules import Lead
@@ -75,6 +75,7 @@ async def test_crud(
         "contact_id": None,
         "loss_reason_id": None,
         "price": None,
+        "custom_fields": {},
         "closed_at": None,
         "created_at": lead["created_at"],
         "updated_at": lead["created_at"],
@@ -334,19 +335,6 @@ async def test_price_has_two_decimals_in_every_answer(
         updated = await client.patch(path, headers=user_header, json={"price": price})
         assert updated.json()["price"] == saved
         assert (await client.get(path, headers=user_header)).json()["price"] == saved
-
-
-# sem o módulo custom_fields para validar, o campo não entra nem sai
-@pytest.mark.asyncio
-async def test_custom_fields_are_ignored(
-    client: AsyncClient, db: Session, user_header: dict, body: dict
-) -> None:
-    changes = {"custom_fields": {"1": "Google"}}
-    lead = await create(client, user_header, "/leads", **body, **changes)
-    assert "custom_fields" not in lead
-    updated = await client.patch(f"/leads/{lead['id']}", headers=user_header, json=changes)
-    assert updated.json() == lead
-    assert db.scalars(select(Lead.custom_fields)).all() == [{}]
 
 
 @pytest.fixture

@@ -1,21 +1,41 @@
-# O que o SQLite dos outros testes não prova: migrations, limite de inteiro, \u0000, acento e
-# trava de linha. Mesmas fixtures do conftest, com `engine` trocado por um Postgres de verdade.
+# O que o SQLite dos outros testes não prova: migrations, limite de inteiro, \u0000, acento, trava
+# de linha e jsonb. Mesmas fixtures do conftest, com `engine` trocado por um Postgres de verdade.
 import asyncio
 import os
 import subprocess
 import sys
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from decimal import Decimal
+from functools import partial
 
 import pytest
 from docker.errors import DockerException
 from httpx import AsyncClient, Response
-from sqlalchemy import Engine, create_engine, func, text, update
+from sqlalchemy import Engine, create_engine, event, func, select, text, update
 from sqlalchemy.orm import Session
 from testcontainers.community.postgres import PostgresContainer
 
 from app.core.database import Base
-from app.modules import Contact, Lead, LossReason, Pipeline, PipelineStage, Tag, Task, User
+from app.modules import (
+    Company,
+    Contact,
+    CustomField,
+    Lead,
+    LossReason,
+    Pipeline,
+    PipelineStage,
+    Tag,
+    Task,
+    User,
+)
+from app.modules.custom_fields.service import (
+    clear_values,
+    get_with_new_values,
+    new_values,
+    set_options,
+)
+from app.modules.custom_fields.view import OptionUpdate
 from app.modules.users.enums import TokenType
 from app.modules.users.service import issue_token
 
@@ -73,12 +93,13 @@ async def test_value_refused_by_postgres_is_422(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("path", ["/companies", "/tags", "/loss_reasons"])
+@pytest.mark.parametrize("path", ["/companies", "/tags", "/loss_reasons", "/custom_fields"])
 async def test_name_ignores_case_with_accent(
     client: AsyncClient, superadmin_header: dict, test_company: dict, path: str
 ) -> None:
     # um body só para todos: cada rota ignora o campo que não é dela
     body = {"company_id": test_company["id"], "color": "#ff0000"}
+    body |= {"entity_type": "lead", "type": "text"}
     for name, status in (("Ação", 201), ("AÇÃO", 409)):
         created = await client.post(path, headers=superadmin_header, json={**body, "name": name})
         assert created.status_code == status, name
@@ -292,7 +313,9 @@ def test_lead_checks_the_pipeline_before_the_stage(migrated: Engine) -> None:
 
 # o "antes" do evento sai do que foi lido: sem trava, seria o de antes do outro pedido
 @pytest.mark.asyncio
-@pytest.mark.parametrize("model", [Lead, Contact, Pipeline, PipelineStage, Tag, LossReason])
+@pytest.mark.parametrize(
+    "model", [Lead, Contact, Pipeline, PipelineStage, Tag, LossReason, CustomField]
+)
 async def test_event_starts_from_what_the_other_request_left(
     client: AsyncClient, db: Session, admin_header: dict, user_header: dict, model: type[Base]
 ) -> None:
@@ -301,7 +324,7 @@ async def test_event_starts_from_what_the_other_request_left(
     user_id = (await client.get("/users/me", headers=user_header)).json()["id"]
     # um body só para todos: cada rota ignora o campo que não é dela
     body = {"name": "Ana", "color": "#ff0000", "pipeline_id": lead["pipeline_id"]}
-    body["responsible_user_id"] = admin_id
+    body |= {"responsible_user_id": admin_id, "entity_type": "lead", "type": "text"}
     table = model.__tablename__
     created = (await client.post(f"/{table}", headers=admin_header, json=body)).json()
     record, path = db.get_one(model, created["id"]), f"/{table}/{created['id']}"
@@ -418,3 +441,287 @@ async def test_comment_with_null_character_is_422(client: AsyncClient, admin_hea
     refused = await client.post("/history", headers=admin_header, json=body)
     assert refused.status_code == 422
     assert refused.json() == {"detail": "Valor inválido, revise os dados enviados"}
+
+
+async def create_field(client: AsyncClient, headers: dict, **fields) -> dict:
+    body = {"entity_type": "lead", "name": "Origem", "type": "text", **fields}
+    created = await client.post("/custom_fields", headers=headers, json=body)
+    assert created.status_code == 201, created.text
+    return created.json()
+
+
+@pytest.mark.asyncio
+async def test_custom_values_come_back_as_they_were_sent(
+    client: AsyncClient, admin_header: dict
+) -> None:
+    lead, _ = await create_lead(client, admin_header)
+    path, values = f"/leads/{lead['id']}", {}
+    for type, value in (
+        ("text", 'Ação "x" \\ 😀'),
+        ("textarea", "a\n\tb"),
+        ("number", 0.1),
+        ("number", 1e-7),
+        ("number", -(10**20)),
+        ("date", "2026-12-31"),
+        ("checkbox", False),
+        ("url", "https://example.com/?a=1"),
+    ):
+        field = await create_field(client, admin_header, type=type, name=str(len(values)))
+        values[str(field["id"])] = value
+    updated = await client.patch(path, headers=admin_header, json={"custom_fields": values})
+    assert updated.json()["custom_fields"] == values
+    assert (await client.get(path, headers=admin_header)).json() == updated.json()
+
+    text_key = next(iter(values))
+    changes = {"custom_fields": {text_key: "a\x00b"}}
+    refused = await client.patch(path, headers=admin_header, json=changes)
+    assert refused.status_code == 422
+    assert refused.json() == {"detail": "Valor inválido, revise os dados enviados"}
+
+
+@pytest.mark.asyncio
+async def test_custom_field_events(client: AsyncClient, admin_header: dict) -> None:
+    options = ["Google", "Evento"]
+    field = await create_field(client, admin_header, type="select", options=options, required=True)
+    path = f"/custom_fields/{field['id']}"
+    _, kept = field["options"]
+    changes = {"name": "Canal", "options": [kept]}
+    assert (await client.patch(path, headers=admin_header, json=changes)).status_code == 200
+    assert (await client.delete(path, headers=admin_header)).status_code == 204
+    assert (await client.get(path, headers=admin_header)).status_code == 404
+
+    record = {"table": "custom_fields", "id": field["id"], "name": "Canal"}
+    values = {k: v for k, v in field.items() if k not in ("id", "company_id")}
+    old = {name: field[name] for name in changes}
+    listed = (await client.get("/history/company", headers=admin_header)).json()
+    assert [(row["type"], row["payload"]) for row in reversed(listed)] == [
+        ("created", {"before": {}, "after": values, "record": {**record, "name": "Origem"}}),
+        ("updated", {"before": old, "after": changes, "record": record}),
+        ("deleted", {"before": {**values, **changes}, "after": {}, "record": record}),
+    ]
+
+
+# a integração que guardou o id de uma opção excluída tem de levar erro, e não gravar outra
+@pytest.mark.asyncio
+async def test_id_of_a_removed_option_does_not_come_back(
+    client: AsyncClient, admin_header: dict
+) -> None:
+    field = await create_field(client, admin_header, type="select", options=["Google", "Evento"])
+    kept, gone = field["options"]
+    for options in ([kept], [kept, {"name": "Evento"}]):
+        updated = await client.patch(
+            f"/custom_fields/{field['id']}", headers=admin_header, json={"options": options}
+        )
+        assert updated.status_code == 200, options
+    _, new = updated.json()["options"]
+    assert new == {"id": new["id"], "name": "Evento"}
+    assert new["id"] != gone["id"]
+
+
+# a limpeza alcança só o campo, a entidade e a empresa dele, e não conta como edição do registro
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entity", ["lead", "contact"])
+@pytest.mark.parametrize("type", ["text", "select", "multiselect"])
+async def test_cleanup_reaches_only_the_value(
+    client: AsyncClient,
+    db: Session,
+    admin_header: dict,
+    other_company: dict,
+    entity: str,
+    type: str,
+) -> None:
+    lead, _ = await create_lead(client, admin_header)
+    options = {} if type == "text" else {"options": ["Google", "Evento", "Indicação"]}
+    field = await create_field(client, admin_header, entity_type=entity, type=type, **options)
+    key, path = str(field["id"]), f"/custom_fields/{field['id']}"
+    a, b, c = [option["id"] for option in field["options"]] or (0, 0, 0)
+    # antes e depois, com um vizinho que guarda o mesmo número
+    cases = {
+        "text": [({key: "x"}, {}), ({key: "x", "0": a}, {"0": a})],
+        "select": [({key: a}, {}), ({key: b, "0": a}, {"0": a}), ({key: c}, {key: c})],
+        "multiselect": [
+            ({key: [a]}, {}),
+            ({key: [b, a], "0": a}, {"0": a}),
+            ({key: [b, c, a]}, {key: [c]}),
+            ({key: [c]}, {key: [c]}),
+        ],
+    }[type] + [({"0": a}, {"0": a}), ({}, {})]
+
+    old = datetime(2026, 1, 1, tzinfo=UTC)
+    for company_id in (lead["company_id"], other_company["id"]):
+        for values, _ in cases:
+            record = {"company_id": company_id, "custom_fields": values, "name": "Ana"}
+            record["responsible_user_id"] = lead["responsible_user_id"]
+            stage = {name: lead[name] for name in ("pipeline_id", "stage_id")}
+            db.add_all([Lead(**record, **stage, updated_at=old), Contact(**record)])
+    db.commit()
+
+    if type == "text":
+        answer = await client.delete(path, headers=admin_header)
+    else:  # tira duas opções de uma vez
+        changes = {"options": field["options"][2:]}
+        answer = await client.patch(path, headers=admin_header, json=changes)
+    assert answer.status_code in (200, 204), answer.text
+    before, after = zip(*cases)
+    reached = (Lead if entity == "lead" else Contact, lead["company_id"])
+    for model in (Lead, Contact):
+        for company_id in (lead["company_id"], other_company["id"]):
+            query = select(model.custom_fields).where(
+                model.company_id == company_id, model.name == "Ana"
+            )
+            saved = tuple(db.scalars(query.order_by(model.id)))
+            expected = after if (model, company_id) == reached else before
+            assert saved == expected, (model, company_id)
+    dates = select(Lead.updated_at).where(Lead.name == "Ana").distinct()
+    assert db.scalars(dates).all() == [old]
+
+
+# a limpeza e a mudança do campo são um commit só
+@pytest.mark.asyncio
+async def test_refused_change_of_the_field_keeps_the_value(
+    client: AsyncClient, admin_header: dict
+) -> None:
+    lead, _ = await create_lead(client, admin_header)
+    await create_field(client, admin_header, name="Canal")
+    field = await create_field(client, admin_header, type="select", options=["Google", "Evento"])
+    gone, kept = field["options"]
+    path, changes = f"/leads/{lead['id']}", {"custom_fields": {str(field["id"]): gone["id"]}}
+    filled = await client.patch(path, headers=admin_header, json=changes)
+    repeated = {"name": "canal", "options": [kept]}
+    refused = await client.patch(
+        f"/custom_fields/{field['id']}", headers=admin_header, json=repeated
+    )
+    assert refused.status_code == 409
+    assert (await client.get(path, headers=admin_header)).json() == filled.json()
+
+
+# `cleanup` é excluir o campo (DELETE) ou tirar a opção (PATCH), e `save` é criar ou editar o lead
+@pytest.mark.asyncio
+@pytest.mark.parametrize("first", ["cleanup", "save"])
+@pytest.mark.parametrize("cleanup", ["DELETE", "PATCH"])
+@pytest.mark.parametrize("save", ["POST", "PATCH"])
+async def test_value_saved_while_it_is_cleared(
+    client: AsyncClient, db: Session, admin_header: dict, first: str, cleanup: str, save: str
+) -> None:
+    lead, _ = await create_lead(client, admin_header)
+    field = await create_field(client, admin_header, type="select", options=["Google", "Evento"])
+    gone, kept = field["options"]
+    values = {str(field["id"]): gone["id"]}
+    lead_path, field_path = f"/leads/{lead['id']}", f"/custom_fields/{field['id']}"
+    record = {name: lead[name] for name in ("name", "stage_id", "responsible_user_id")}
+
+    if first == "cleanup":
+        body = {**record, "custom_fields": values}
+        assert (await client.patch(lead_path, headers=admin_header, json=body)).status_code == 200
+        definition = db.get_one(CustomField, field["id"], with_for_update={"key_share": True})
+
+        def clear(_: Session) -> None:
+            if cleanup == "PATCH":
+                set_options(db, definition, [OptionUpdate(**kept)])
+            else:
+                clear_values(db, definition)
+                db.delete(definition)
+
+        # só limpa com o pedido já esperando: se ele segurasse o lead, daria deadlock
+        event.listen(db, "before_commit", clear, once=True)
+        path = "/leads" if save == "POST" else lead_path
+        saved = await patch_before_commit(client, db, path, admin_header, body, save)
+        if cleanup == "PATCH":  # a opção sumiu, o campo não
+            assert saved.status_code == 422
+        else:
+            assert saved.status_code == (201 if save == "POST" else 200)
+            assert saved.json()["custom_fields"] == {}
+    else:
+        if save == "POST":
+            company_id = lead["company_id"]
+            filled = new_values(db, Lead, company_id, values)
+            pipeline_id = lead["pipeline_id"]
+            db.add(
+                Lead(**record, company_id=company_id, pipeline_id=pipeline_id, custom_fields=filled)
+            )
+        else:
+            admin = db.get_one(User, lead["responsible_user_id"])
+            get_with_new_values(db, admin, Lead, lead["id"], values)
+        db.flush()
+        changes = {"options": [kept]} if cleanup == "PATCH" else None
+        cleared = await patch_before_commit(client, db, field_path, admin_header, changes, cleanup)
+        assert cleared.status_code == (200 if cleanup == "PATCH" else 204)
+
+    # sem trava na definição, o valor entrava depois da limpeza e ficava para sempre
+    leads = (await client.get("/leads", headers=admin_header)).json()
+    assert [row["custom_fields"] for row in leads] == [{}] * len(leads)
+
+
+@pytest.mark.asyncio
+async def test_two_custom_fields_of_a_lead_at_the_same_time(
+    client: AsyncClient, db: Session, admin_header: dict
+) -> None:
+    lead, _ = await create_lead(client, admin_header)
+    a, b = [str((await create_field(client, admin_header, name=n))["id"]) for n in "ab"]
+    admin = db.get_one(User, lead["responsible_user_id"])
+    get_with_new_values(db, admin, Lead, lead["id"], {a: "1"})
+    db.flush()
+    path, changes = f"/leads/{lead['id']}", {"custom_fields": {b: "2"}}
+    edited = await patch_before_commit(client, db, path, admin_header, changes)
+    # o jsonb é gravado inteiro: sem trava, o segundo apagava o valor do primeiro
+    assert edited.json()["custom_fields"] == {a: "1", b: "2"}
+
+
+@pytest.mark.asyncio
+async def test_two_cleanups_at_the_same_time(
+    client: AsyncClient, db: Session, admin_header: dict
+) -> None:
+    lead, _ = await create_lead(client, admin_header)
+    a, b = [str((await create_field(client, admin_header, name=n))["id"]) for n in "ab"]
+    body = {name: lead[name] for name in ("name", "stage_id", "responsible_user_id")}
+    body["custom_fields"] = {a: "1", b: "2"}
+    first, last = [
+        (await client.post("/leads", headers=admin_header, json=body)).json()["id"]
+        for _ in range(2)
+    ]
+    # a outra limpeza lê do último para o primeiro, como pode sair em outro plano de consulta
+    db.get_one(Company, lead["company_id"], with_for_update={"key_share": True})
+    db.get_one(Lead, last).custom_fields = {a: "1"}
+    db.flush()
+    db.get_one(Lead, first).custom_fields = {a: "1"}  # no commit, com o pedido já esperando
+    path = f"/custom_fields/{a}"
+    deleted = await patch_before_commit(client, db, path, admin_header, None, "DELETE")
+    # sem trava na empresa, cada um segurava um lead e esperava o outro
+    assert deleted.status_code == 204, deleted.text
+
+
+@pytest.mark.asyncio
+async def test_values_saved_while_the_fields_are_reordered(
+    client: AsyncClient, db: Session, admin_header: dict
+) -> None:
+    lead, _ = await create_lead(client, admin_header)
+    a, b = [(await create_field(client, admin_header, name=n))["id"] for n in "ab"]
+    # com outro nome, `a` vai para depois de `b` na tabela e no índice
+    await client.patch(f"/custom_fields/{a}", headers=admin_header, json={"name": "c"})
+    db.get_one(CustomField, a, with_for_update=True)
+    then = partial(db.get_one, CustomField, b, with_for_update=True)
+    event.listen(db, "before_commit", lambda _: then(), once=True)
+    path, changes = f"/leads/{lead['id']}", {"custom_fields": {a: "1", b: "2"}}
+    edited = await patch_before_commit(client, db, path, admin_header, changes)
+    # travando fora da ordem do id, o pedido segurava `b` e esperava `a`
+    assert edited.status_code == 200, edited.text
+
+
+# numa empresa grande a limpeza dura segundos: lead que não tem nem recebe aquele valor não espera
+@pytest.mark.asyncio
+async def test_lead_without_the_value_does_not_wait_for_the_cleanup(
+    client: AsyncClient, db: Session, admin_header: dict
+) -> None:
+    lead, _ = await create_lead(client, admin_header)
+    cleaning, other = [(await create_field(client, admin_header, name=n))["id"] for n in "ab"]
+    db.get_one(CustomField, cleaning, with_for_update={"key_share": True})
+    record = {name: lead[name] for name in ("name", "stage_id", "responsible_user_id")}
+    for method, path, body in (
+        ("PATCH", f"/leads/{lead['id']}", {"name": "Loja"}),
+        ("PATCH", f"/leads/{lead['id']}", {"custom_fields": {other: "1"}}),
+        ("POST", "/leads", record),
+        ("POST", "/leads", {**record, "custom_fields": {other: "1"}}),
+    ):
+        request = client.request(method, path, headers=admin_header, json=body)
+        answer = await asyncio.wait_for(request, timeout=10)
+        assert answer.status_code in (200, 201), (method, body)

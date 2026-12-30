@@ -2,6 +2,7 @@
 import app.modules.history.service  # noqa: F401
 from app.modules.companies.model import Company
 from app.modules.contacts.model import Contact
+from app.modules.custom_fields.model import CustomField
 from app.modules.history.model import History
 from app.modules.leads.model import Lead
 from app.modules.loss_reasons.model import LossReason
@@ -15,6 +16,7 @@ from app.modules.users.model import User, UserToken
 __all__ = [
     "Company",
     "Contact",
+    "CustomField",
     "History",
     "Lead",
     "LossReason",

@@ -1,8 +1,10 @@
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, Field
 
 from app.core.types import Email, Name
+from app.modules.custom_fields.view import CustomValues
 
 
 class ContactCreate(BaseModel):
@@ -11,6 +13,7 @@ class ContactCreate(BaseModel):
     name: Name = Field(max_length=200)
     phone: str | None = Field(default=None, max_length=30)
     email: Email | None = None
+    custom_fields: CustomValues = {}
 
 
 class ContactUpdate(BaseModel):
@@ -18,6 +21,7 @@ class ContactUpdate(BaseModel):
     name: Name | None = Field(default=None, max_length=200)
     phone: str | None = Field(default=None, max_length=30)
     email: Email | None = None
+    custom_fields: CustomValues | None = None
 
 
 class ContactView(BaseModel):
@@ -27,4 +31,5 @@ class ContactView(BaseModel):
     name: str
     phone: str | None
     email: str | None
+    custom_fields: dict[str, Any]
     created_at: datetime

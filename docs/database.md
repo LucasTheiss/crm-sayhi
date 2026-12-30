@@ -124,8 +124,7 @@ erDiagram
         int id PK
         int company_id FK
         string entity_type "lead|contact"
-        string code "chave no jsonb"
-        string name
+        string name "único na empresa e no entity_type, sem diferenciar maiúscula"
         string type "text|textarea|number|date|checkbox|select|multiselect|url"
         jsonb options
         bool required
@@ -173,7 +172,7 @@ erDiagram
 
 - **Isolamento de tenant:** toda tabela de negócio tem `company_id`; toda query filtra por ele. `pipeline_stages` e `taggings` não têm: a empresa é a do funil e a da tag.
 - **Usuário:** `company_id` nulo é só do superadmin. Quem sai é desativado (`is_active`): não faz mais nada no sistema nem pode ser escolhido como responsável.
-- **Repetição:** e-mail de usuário e nome de empresa são únicos no sistema; nome de tag, nome de motivo de perda e e-mail de contato, dentro da empresa. Nome de empresa, de tag e de motivo não diferencia maiúscula. Contato sem e-mail não repete ninguém. Todo e-mail é gravado em minúscula.
+- **Repetição:** e-mail de usuário e nome de empresa são únicos no sistema; nome de tag, nome de motivo de perda e e-mail de contato, dentro da empresa; nome de campo personalizado, dentro da empresa e do `entity_type`; nome de opção, dentro do campo. Nenhum desses nomes diferencia maiúscula. Contato sem e-mail não repete ninguém. Todo e-mail é gravado em minúscula.
 - **Exclusão:** excluir lead ou contato apaga as tarefas, o histórico e os vínculos de tag dele. Excluir tag tira ela de todos os leads e contatos. Excluir funil apaga as etapas dele; funil, etapa ou contato com lead não é excluído. Usuário responsável por algum registro, ou autor de algum evento do histórico, não pode ser excluído, só desativado. Empresa com histórico também não é excluída.
 - **Funil:** nasce com as etapas `Novo` (`open`), `Ganho` (`won`) e `Perdido` (`lost`). Tem sempre exatamente 1 `won`, 1 `lost` e ao menos 1 `open`; a primeira `open` na ordem é a de entrada. `leads.stage_id` deve pertencer a `leads.pipeline_id` (validado na aplicação).
 - **Funil fixado:** `is_pinned` põe o funil no topo da lista, para a empresa inteira. Pode haver vários; a ordem é fixados primeiro, depois `sort`.
@@ -192,10 +191,22 @@ erDiagram
   | `contact_changed` | Lead | `contact` |
   | `responsible_changed` | Lead, contato | `responsible_user` |
   | `task_completed` | Lead ou contato da tarefa | Só em `after`: `id`, `type`, `text`, `result`. Reabrir não grava |
-  | `created`, `updated`, `deleted` | Empresa: funil, etapa, tag, motivo de perda | As colunas do registro, sem ids; em `updated`, só as que mudaram |
+  | `created`, `updated`, `deleted` | Empresa: funil, etapa, tag, motivo de perda, campo personalizado | As colunas do registro, sem ids; em `updated`, só as que mudaram |
   | `deleted` | Empresa: lead, contato | `name` e, no lead, `price` |
 
-- **Campos personalizados:** definição em `custom_fields`; valor em `leads.custom_fields` / `contacts.custom_fields` (jsonb, chave = `code`), índice GIN.
+- **Campos personalizados:** definição em `custom_fields`; valor em `leads.custom_fields` / `contacts.custom_fields` (jsonb, índice GIN). A chave é o `id` do campo, `{"12": "Google"}`, e campo sem valor não tem chave. `type` e `entity_type` não mudam depois de criados. Campo `required` é exigido ao criar o lead ou contato, e o valor que já existe não pode ser apagado; registro anterior ao campo continua editável sem ele. Excluir o campo apaga o valor dele em todos os leads ou contatos; tirar uma opção, só o de quem a usava. As duas limpezas são definitivas e não mudam `updated_at`.
+
+  | `type` | Valor |
+  |---|---|
+  | `text` | Texto, até 255 caracteres |
+  | `textarea` | Texto, até 5000 caracteres |
+  | `number` | Número |
+  | `date` | `"2026-12-31"` |
+  | `checkbox` | `true` ou `false` |
+  | `select` | `id` de uma das `options`, que são `[{"id": 1, "name": "Indicação"}]` |
+  | `multiselect` | Lista de `id`, sem repetir |
+  | `url` | Endereço `http` ou `https`, até 2083 caracteres |
+
 - **Exclusive arc** (`history`, `tasks`, `taggings`): FKs opcionais `lead_id` / `contact_id`, exatamente uma preenchida. A exceção é o evento da empresa, em `history`, que não tem nenhuma. Para ligar a um novo tipo de entidade, adiciona-se uma coluna FK e ajusta-se o CHECK.
 
 ```sql

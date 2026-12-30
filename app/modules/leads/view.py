@@ -1,10 +1,11 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Self
+from typing import Annotated, Any, Self
 
 from pydantic import AfterValidator, BaseModel, Field, model_validator
 
 from app.core.types import Name
+from app.modules.custom_fields.view import CustomValues
 
 # 1500 vira 1500.00 e -0 vira 0.00, como o banco devolve: POST e PATCH respondem igual ao GET
 Price = Annotated[
@@ -23,6 +24,7 @@ class LeadCreate(BaseModel):
     loss_reason_id: int | None = None
     name: Name = Field(max_length=200)
     price: Price | None = None
+    custom_fields: CustomValues = {}
 
     @model_validator(mode="after")
     def stage_or_pipeline(self) -> Self:
@@ -38,6 +40,7 @@ class LeadUpdate(BaseModel):
     loss_reason_id: int | None = None
     name: Name | None = Field(default=None, max_length=200)
     price: Price | None = None
+    custom_fields: CustomValues | None = None
 
 
 class LeadView(BaseModel):
@@ -50,6 +53,7 @@ class LeadView(BaseModel):
     loss_reason_id: int | None
     name: str
     price: Decimal | None
+    custom_fields: dict[str, Any]
     closed_at: datetime | None
     created_at: datetime
     updated_at: datetime

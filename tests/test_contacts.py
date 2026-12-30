@@ -1,9 +1,7 @@
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select, text
+from sqlalchemy import text
 from sqlalchemy.orm import Session
-
-from app.modules import Contact
 
 
 async def my_id(client: AsyncClient, headers: dict) -> int:
@@ -44,6 +42,7 @@ async def test_crud(
         "id": contact["id"],
         "company_id": test_company["id"],
         **body,
+        "custom_fields": {},
         "created_at": contact["created_at"],
     }
     path = f"/contacts/{contact['id']}"
@@ -138,19 +137,6 @@ async def test_email_is_unique_within_company(
 
     outside = {"company_id": other_company["id"], "responsible_user_id": outsider_id}
     await create_contact(client, superadmin_header, {**body, **outside})
-
-
-# sem o módulo custom_fields para validar, o campo não entra nem sai
-@pytest.mark.asyncio
-async def test_custom_fields_are_ignored(
-    client: AsyncClient, db: Session, user_header: dict, body: dict
-) -> None:
-    changes = {"custom_fields": {"cpf": "1"}}
-    contact = await create_contact(client, user_header, {**body, **changes})
-    assert "custom_fields" not in contact
-    updated = await client.patch(f"/contacts/{contact['id']}", headers=user_header, json=changes)
-    assert updated.json() == contact
-    assert db.scalars(select(Contact.custom_fields)).all() == [{}]
 
 
 @pytest.mark.asyncio

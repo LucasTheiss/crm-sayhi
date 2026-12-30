@@ -136,6 +136,7 @@ async def test_other_database_failure_is_still_500(
         "loss_reasons",
         "tags",
         "contacts",
+        "custom_fields",
         "pipelines",
         "pipeline_stages",
         "leads",
@@ -177,7 +178,8 @@ async def test_create_while_another_request_deletes(
         "pipeline_id": pipeline.json()["id"],
         "contact_id": contact.json()["id"],
         "tag_id": tag.json()["id"],
-        "type": "call",
+        "entity_type": "lead",
+        "type": "url" if table == "custom_fields" else "call",
         "text": "Nova",
         "due_at": "2026-12-31T15:00:00Z",
     }

@@ -16,6 +16,7 @@ from app.core.shared_db import (
     resolve_company_id,
 )
 from app.modules.contacts.model import Contact
+from app.modules.custom_fields.service import get_with_new_values, new_values
 from app.modules.leads.model import Lead
 from app.modules.leads.service import get_entry_stage, get_stage, set_stage
 from app.modules.leads.view import LeadCreate, LeadUpdate, LeadView
@@ -55,6 +56,7 @@ def create_lead(
         contact_id=body.contact_id,
         name=body.name,
         price=body.price,
+        custom_fields=new_values(db, Lead, company_id, body.custom_fields),
     )
     set_stage(db, lead, stage, body.loss_reason_id)
     db.add(lead)
@@ -103,12 +105,13 @@ def update_lead(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
 ) -> Lead:
-    lead = get_company_scoped(db, current, Lead, lead_id, lock=True)
+    lead = get_with_new_values(db, current, Lead, lead_id, body.custom_fields)
     _assert_references(db, body, lead.company_id)
     stage_id = lead.stage_id if body.stage_id is None else body.stage_id
     set_stage(db, lead, get_stage(db, stage_id, lead.company_id), body.loss_reason_id)
     nullable = {"contact_id", "price"}
-    changes = body.model_dump(exclude_unset=True, exclude={"stage_id", "loss_reason_id"})
+    exclude = {"stage_id", "loss_reason_id", "custom_fields"}
+    changes = body.model_dump(exclude_unset=True, exclude=exclude)
     for field, value in changes.items():
         if value is not None or field in nullable:
             setattr(lead, field, value)

@@ -16,6 +16,7 @@ from app.core.shared_db import (
 )
 from app.modules.contacts.model import Contact
 from app.modules.contacts.view import ContactCreate, ContactUpdate, ContactView
+from app.modules.custom_fields.service import get_with_new_values, new_values
 from app.modules.users.model import User
 
 controller = APIRouter()
@@ -32,7 +33,11 @@ def create_contact(
 ) -> Contact:
     company_id = resolve_company_id(db, current, body.company_id)
     assert_responsible(get_or_404(db, User, body.responsible_user_id), company_id)
-    contact = Contact(company_id=company_id, **body.model_dump(exclude={"company_id"}))
+    contact = Contact(
+        company_id=company_id,
+        custom_fields=new_values(db, Contact, company_id, body.custom_fields),
+        **body.model_dump(exclude={"company_id", "custom_fields"}),
+    )
     db.add(contact)
     commit_or_409(db, duplicate_detail)
     return contact
@@ -64,11 +69,12 @@ def update_contact(
     db: Annotated[Session, Depends(get_db)],
     current: Annotated[User, Depends(get_current_user)],
 ) -> Contact:
-    contact = get_company_scoped(db, current, Contact, contact_id, lock=True)
+    contact = get_with_new_values(db, current, Contact, contact_id, body.custom_fields)
     if body.responsible_user_id is not None:
         assert_responsible(get_or_404(db, User, body.responsible_user_id), contact.company_id)
     nullable = {"phone", "email"}
-    for field, value in body.model_dump(exclude_unset=True).items():
+    changes = body.model_dump(exclude_unset=True, exclude={"custom_fields"})
+    for field, value in changes.items():
         if value is not None or field in nullable:
             setattr(contact, field, value)
     commit_or_409(db, duplicate_detail)

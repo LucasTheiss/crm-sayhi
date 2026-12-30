@@ -1,9 +1,34 @@
-import { Route, Routes } from "react-router";
+import { Link, Navigate, Route, Routes } from "react-router";
+
+import { AppShell } from "@/components/AppShell";
+import { PageHeader } from "@/components/PageHeader";
+import { Button } from "@/components/ui/button";
+import { AccountPage } from "@/features/users/AccountPage";
+import { LoginPage } from "@/features/users/LoginPage";
 
 export default function App() {
   return (
     <Routes>
-      <Route path="*" element={<h1 className="p-6 text-xl font-semibold">CRM SayHi</h1>} />
+      <Route path="/login" element={<LoginPage />} />
+      <Route element={<AppShell />}>
+        <Route path="/" element={<Navigate to="/account" replace />} />
+        <Route path="/account" element={<AccountPage />} />
+        <Route path="*" element={<NotFound />} />
+      </Route>
     </Routes>
+  );
+}
+
+function NotFound() {
+  return (
+    <div className="flex flex-col items-start gap-4">
+      <PageHeader
+        title="Página não encontrada"
+        description="O endereço pode estar errado, ou a página mudou de lugar."
+      />
+      <Button asChild>
+        <Link to="/">Ir para o início</Link>
+      </Button>
+    </div>
   );
 }

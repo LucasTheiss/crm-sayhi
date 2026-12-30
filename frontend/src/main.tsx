@@ -1,13 +1,23 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 
 import App from "@/App";
+import { meQuery } from "@/features/users/api";
 import { ApiError } from "@/lib/api";
 import "@/index.css";
 
+// A sessão acabou: o AppShell vê que não há ninguém e leva ao login.
+function onError(error: Error) {
+  if (error instanceof ApiError && error.status === 401) {
+    queryClient.setQueryData(meQuery.queryKey, null);
+  }
+}
+
 const queryClient = new QueryClient({
+  queryCache: new QueryCache({ onError }),
+  mutationCache: new MutationCache({ onError }),
   defaultOptions: {
     queries: {
       // 20 pessoas no mesmo IP dividem 3.000 pedidos a cada 15 minutos: voltar à aba não repete busca recente

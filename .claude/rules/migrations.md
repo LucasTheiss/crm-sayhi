@@ -39,6 +39,7 @@ type: Mapped[TaskType] = mapped_column(  # class TaskType(StrEnum), em enums.py
 - Tabela que cresce com o uso (`leads`, `tasks`, `history`) tem índice que começa por `company_id`; unique com a empresa já serve. Sem ele, listar 20 registros de uma empresa pequena varre os de todas: 12 ms contra 0,04 ms, em 300 mil linhas.
 - Índice de FK usada como filtro leva `company_id` logo depois dela: `(lead_id, company_id, due_at, id)`. Sem ele, a consulta repetida lê o índice da empresa inteira: 0,6 ms viram 5 ms. `tests/test_main.py` confere.
 - Índice parcial para duas colunas nulas usa `coalesce(a, b) IS NULL`, igual na consulta. Com dois `IS NULL`, o planejador varre a chave primária: 185 ms contra 0,03 ms.
+- Índice com função que só o Postgres tem leva `.ddl_if(dialect="postgresql")` no model, para o SQLite dos testes pular: veja `ix_contacts_search`. `alembic check` acusa se a expressão do model e a do banco ficarem diferentes.
 - Chave `BigInteger` leva `.with_variant(Integer, "sqlite")` no model: o SQLite só numera sozinho a que é `Integer`.
 - Lead ou contato, exatamente um (`tasks`, `taggings`): `CheckConstraint("(lead_id IS NULL) <> (contact_id IS NULL)", name="ck_tasks_target")`. Sem `num_nonnulls`: o SQLite dos testes não tem. Em `history`, os dois nulos valem no evento da empresa: veja `ck_history_target`.
 

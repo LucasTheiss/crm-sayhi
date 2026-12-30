@@ -22,7 +22,7 @@ Use os helpers de `app/core/shared_db.py`; não escreva `select` com filtro de e
 
 | Para | Helper |
 |---|---|
-| Listar | `list_company_scoped(db, current, Model, page, company_id)`, com `page: Annotated[Page, Depends()]` na rota. Ordem e filtros são opcionais e vão no fim: `..., Model.id.desc(), stage_id=stage_id`; filtro `None` não filtra |
+| Listar | `list_company_scoped(db, current, Model, page, company_id)`, com `page: Annotated[Page, Depends()]` na rota. Ordem e filtros são opcionais e vão no fim: `..., Model.id.desc(), stage_id=stage_id`; filtro `None` não filtra. `search=` recebe as condições do texto digitado, montadas no `service.py` do módulo com `app/core/search.py`: veja `search_contacts` |
 | Buscar, editar, excluir | `get_company_scoped(db, current, Model, id)`; com `lock=True` ao gravar algo calculado do que foi lido |
 | Empresa do registro novo | `resolve_company_id(db, current, body.company_id)` |
 | Id de FK vindo no body | `assert_same_company(get_or_404(db, Model, id), company_id)` |

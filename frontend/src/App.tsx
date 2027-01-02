@@ -4,6 +4,7 @@ import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/PageHeader";
 import { SettingsLayout } from "@/components/SettingsLayout";
 import { Button } from "@/components/ui/button";
+import { ContactsPage } from "@/features/contacts/ContactsPage";
 import { LossReasonsPage } from "@/features/loss_reasons/LossReasonsPage";
 import { TagsPage } from "@/features/tags/TagsPage";
 import { AccountPage } from "@/features/users/AccountPage";
@@ -20,6 +21,7 @@ export default function App() {
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route element={<AppShell />}>
         <Route path="/" element={<Navigate to="/account" replace />} />
+        <Route path="/contacts" element={<ContactsPage />} />
         <Route element={<SettingsLayout />}>
           <Route path="/tags" element={<TagsPage />} />
           <Route path="/loss_reasons" element={<LossReasonsPage />} />

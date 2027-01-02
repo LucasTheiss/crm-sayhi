@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { CircleUserRound, type LucideIcon, SettingsIcon } from "lucide-react";
+import { CircleUserRound, ContactRound, type LucideIcon, SettingsIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Link, Navigate, Outlet, useLocation, useNavigationType } from "react-router";
 import { cn } from "cn";
@@ -18,6 +18,7 @@ type NavItem = {
 };
 
 const items: NavItem[] = [
+  { label: "Contatos", icon: ContactRound, paths: ["/contacts"] },
   { label: "Ajustes", icon: SettingsIcon, paths: settings.map(({ to }) => to), admin: true },
   { label: "Conta", icon: CircleUserRound, paths: ["/account"] },
 ];

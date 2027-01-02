@@ -2,6 +2,7 @@ import { mutationOptions, queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 
 import { api } from "@/lib/api";
+import { resource } from "@/lib/resource";
 
 const user = z.object({
   id: z.number(),
@@ -9,8 +10,11 @@ const user = z.object({
   email: z.string(),
   company_id: z.number().nullable(), // superadmin não tem empresa
   role: z.enum(["admin", "user"]),
+  is_active: z.boolean(),
 });
-type User = z.infer<typeof user>;
+export type User = z.infer<typeof user>;
+
+export const users = resource("users", user);
 
 export const isCompanyAdmin = (me: User) => me.role === "admin" && me.company_id !== null;
 

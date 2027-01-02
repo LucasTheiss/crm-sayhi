@@ -28,7 +28,7 @@ export function ConfirmDelete({ name, consequence, submitLabel, remove }: Confir
 
   function change(next: boolean) {
     if (mutation.isPending) return;
-    mutation.reset(); // ao abrir de novo, o erro da vez anterior não aparece
+    if (next) mutation.reset(); // o erro da vez anterior não aparece
     setOpen(next);
   }
 

@@ -47,7 +47,7 @@ export function AppShell() {
     // o `#` do link de e-mail leva o token: continua depois do `#`, que não vai ao servidor
     return <Navigate to={`/login${query}${hash}`} replace />;
   }
-  const isAdmin = me.data && isCompanyAdmin(me.data); // `undefined` até a resposta chegar
+  const isAdmin = me.data && isCompanyAdmin(me.data);
   return (
     <div className="flex min-h-dvh flex-col md:flex-row">
       <a
@@ -67,15 +67,16 @@ export function AppShell() {
         <img src="/hand.svg" alt="CRM SayHi" className="mx-auto mb-3 size-10 max-md:hidden" />
         {items.map(({ label, icon: Icon, paths, admin }) => {
           const active = paths.includes(pathname);
-          if (admin && isAdmin === undefined) {
+          if (admin && !isAdmin) {
             return (
-              <div key={label} className={itemStyle}>
-                <Skeleton className="h-8 w-12 rounded-lg bg-sidebar-accent" />
-                <Skeleton className="my-0.5 h-3 w-10 bg-sidebar-accent" />
-              </div>
+              me.isPending && (
+                <div key={label} className={itemStyle}>
+                  <Skeleton className="h-8 w-12 rounded-lg bg-sidebar-accent" />
+                  <Skeleton className="my-0.5 h-3 w-10 bg-sidebar-accent" />
+                </div>
+              )
             );
           }
-          if (admin && !isAdmin) return null;
           return (
             <Link
               key={label}

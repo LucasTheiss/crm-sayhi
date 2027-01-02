@@ -21,7 +21,7 @@ export function SettingsLayout() {
             <li key={to}>
               <NavLink
                 to={to}
-                className="flex h-9 items-center rounded-lg px-3 whitespace-nowrap text-muted-foreground outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-foreground/5 aria-[current=page]:font-medium aria-[current=page]:text-foreground pointer-coarse:h-11"
+                className="flex h-9 items-center rounded-lg px-3 whitespace-nowrap text-muted-foreground outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current=page]:bg-foreground/5 aria-[current=page]:font-medium aria-[current=page]:text-foreground pointer-coarse:h-11"
               >
                 {label}
               </NavLink>

@@ -22,7 +22,11 @@ export type Contact = z.infer<typeof contact>;
 export const contactInput = z.object({
   name: z.string().trim().min(1, "Informe o nome").max(200, "Use até 200 caracteres"),
   phone: z.string().trim().max(30, "Use até 30 caracteres"),
-  email: z.email("Informe um e-mail como ana@empresa.com.br").or(z.literal("")),
+  // a API aceita acento e `&`, e o padrão do Zod não: contato que chegou com um e-mail assim não
+  // deixaria gravar nem o telefone
+  email: z
+    .email({ pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, error: "Informe um e-mail como ana@empresa.com.br" })
+    .or(z.literal("")),
   responsible_user_id: z.number("Escolha o responsável"),
 });
 export type ContactInput = z.infer<typeof contactInput>;

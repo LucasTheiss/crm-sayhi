@@ -38,6 +38,11 @@ const queryClient = new QueryClient({
   },
 });
 
+// Voltar depois de sair reabriria, da memória do navegador, a tela com os dados de quem saiu.
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) window.location.reload();
+});
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

@@ -3,7 +3,10 @@ import { Navigate, NavLink, Outlet } from "react-router";
 
 import { isCompanyAdmin, meQuery } from "@/features/users/api";
 
-export const settings = [{ to: "/tags", label: "Tags" }];
+export const settings = [
+  { to: "/tags", label: "Tags" },
+  { to: "/loss_reasons", label: "Motivos de perda" },
+];
 
 // Ajustes: só o administrador da empresa entra. A lista de telas fica ao lado a partir de 1024 px.
 export function SettingsLayout() {

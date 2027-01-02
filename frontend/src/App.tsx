@@ -4,6 +4,7 @@ import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/PageHeader";
 import { SettingsLayout } from "@/components/SettingsLayout";
 import { Button } from "@/components/ui/button";
+import { LossReasonsPage } from "@/features/loss_reasons/LossReasonsPage";
 import { TagsPage } from "@/features/tags/TagsPage";
 import { AccountPage } from "@/features/users/AccountPage";
 import { ConfirmEmailPage } from "@/features/users/ConfirmEmailPage";
@@ -21,6 +22,7 @@ export default function App() {
         <Route path="/" element={<Navigate to="/account" replace />} />
         <Route element={<SettingsLayout />}>
           <Route path="/tags" element={<TagsPage />} />
+          <Route path="/loss_reasons" element={<LossReasonsPage />} />
         </Route>
         <Route path="/account" element={<AccountPage />} />
         <Route path="/confirm-email" element={<ConfirmEmailPage />} />

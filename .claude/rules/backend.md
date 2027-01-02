@@ -31,6 +31,7 @@ Use os helpers de `app/core/shared_db.py`; não escreva `select` com filtro de e
 | `responsible_user_id` do body | `assert_responsible(get_or_404(db, User, id), company_id)`: da empresa e ativo |
 | Lead ou contato do pedido | `get_lead_or_contact(db, current, target)`, com `target: LeadOrContact` |
 | Posição do registro novo, em tabela com `sort` | `next_sort(db, Model, company_id=company_id)` |
+| Lugar do card na etapa | `set_sort(db, lead, after_lead_id)`, de `leads/service.py`, com o lead já na etapa nova; `None` é o topo. Nunca `next_sort` direto: sem a trava, dois leads juntos empatam |
 | Gravar a ordem nova | `reorder(db, Model, ids, company_id=company_id)`: 400 se faltar, sobrar ou repetir id |
 | Gravar | `commit_or_409(db, detail)` |
 
@@ -88,6 +89,7 @@ O evento é gravado sozinho, no commit da mudança: `app/modules/history/service
 - PATCH e DELETE dessas tabelas usam `lock=True`: o valor de antes sai do que foi lido.
 - Trave o usuário antes dos links dele (`user_tokens`): ao contrário, editar a conta enquanto usam um link dá deadlock.
 - Trave o funil antes da etapa, como `DELETE /pipelines`: ao contrário, excluir os dois juntos dá deadlock.
+- Lead: trave o campo personalizado, depois o lead, e a etapa por último (`set_sort`). Não dá deadlock com `DELETE /pipelines` porque `read_cascaded_stages` trava as etapas antes de excluir.
 - `update()` e `delete()` em massa e `ON DELETE CASCADE` passam por fora: grave o evento à mão.
 
 ## Campos personalizados

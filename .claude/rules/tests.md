@@ -14,6 +14,7 @@ Teste pela API, com `client`. Use `db` só para montar o que ainda não tem rota
 | `test_company`, `other_company` | Empresa deles e uma de fora |
 | `db` | `Session` do mesmo banco |
 | `engine` | O banco por trás das outras: SQLite ou, em `tests/test_postgres.py` e no CI, Postgres 16 com as migrations aplicadas |
+| `queries` | O SQL que chega ao banco: prova que o número de consultas não cresce com os registros |
 
 ## Todo módulo cobre
 

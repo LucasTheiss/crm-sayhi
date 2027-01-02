@@ -17,7 +17,12 @@ function onError(error: Error) {
 
 const queryClient = new QueryClient({
   queryCache: new QueryCache({ onError }),
-  mutationCache: new MutationCache({ onError }),
+  mutationCache: new MutationCache({
+    onError,
+    // devolver a promessa segura o "Salvando…" até a lista nova chegar
+    onSuccess: (_data, _variables, _result, { options }, { client }) =>
+      options.mutationKey && client.invalidateQueries({ queryKey: options.mutationKey }),
+  }),
   defaultOptions: {
     queries: {
       // 20 pessoas no mesmo IP dividem 3.000 pedidos a cada 15 minutos: voltar à aba não repete busca recente

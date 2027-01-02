@@ -13,10 +13,6 @@
 - Backup diário do Postgres para fora da VPS, e uma restauração testada.
 - Conferir na VPS a RAM livre (o CRM pede cerca de 1 GB) e em que região ela fica.
 
-## frontend
-
-- Formulário de edição manda só o que mudou. Mandar tudo desfaz o que um colega salvou enquanto a tela estava aberta, e reenviar um responsável já desativado dá 400. Falta pôr isso em `.claude/skills/new-screen/SKILL.md`, com aprovação.
-
 ## agentes
 
 - Quando `tags` existir no frontend, trocar o exemplo de `.claude/skills/new-screen/SKILL.md` por ponteiros para o código real. Até lá ele mostra "Nova tag" para qualquer usuário, e na API só admin grava.

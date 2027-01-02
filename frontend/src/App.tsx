@@ -2,7 +2,9 @@ import { Link, Navigate, Route, Routes } from "react-router";
 
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/PageHeader";
+import { SettingsLayout } from "@/components/SettingsLayout";
 import { Button } from "@/components/ui/button";
+import { TagsPage } from "@/features/tags/TagsPage";
 import { AccountPage } from "@/features/users/AccountPage";
 import { ConfirmEmailPage } from "@/features/users/ConfirmEmailPage";
 import { ForgotPasswordPage } from "@/features/users/ForgotPasswordPage";
@@ -17,6 +19,9 @@ export default function App() {
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route element={<AppShell />}>
         <Route path="/" element={<Navigate to="/account" replace />} />
+        <Route element={<SettingsLayout />}>
+          <Route path="/tags" element={<TagsPage />} />
+        </Route>
         <Route path="/account" element={<AccountPage />} />
         <Route path="/confirm-email" element={<ConfirmEmailPage />} />
         <Route path="*" element={<NotFound />} />

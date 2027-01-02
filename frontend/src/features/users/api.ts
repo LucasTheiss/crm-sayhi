@@ -12,6 +12,8 @@ const user = z.object({
 });
 export type User = z.infer<typeof user>;
 
+export const isCompanyAdmin = (me: User) => me.role === "admin" && me.company_id !== null;
+
 // `null`: ninguém entrou. Quem põe o `null` é o tratamento do 401, em main.tsx.
 export const meQuery = queryOptions({
   queryKey: ["users", "me"],

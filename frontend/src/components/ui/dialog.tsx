@@ -1,9 +1,6 @@
 import * as React from "react"
 import { cn } from "cn"
-import { XIcon } from "lucide-react"
 import { Dialog as DialogPrimitive } from "radix-ui"
-
-import { Button } from "@/components/ui/button"
 
 function Dialog({
   ...props
@@ -17,15 +14,8 @@ function DialogTrigger({
   return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />
 }
 
-function DialogClose({
-  ...props
-}: React.ComponentProps<typeof DialogPrimitive.Close>) {
-  return <DialogPrimitive.Close data-slot="dialog-close" {...props} />
-}
-
 function DialogContent({
   className,
-  children,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content>) {
   return (
@@ -41,19 +31,7 @@ function DialogContent({
           className
         )}
         {...props}
-      >
-        {children}
-        <DialogPrimitive.Close asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Fechar"
-            className="absolute top-9 right-9 translate-x-1/2 -translate-y-1/2"
-          >
-            <XIcon />
-          </Button>
-        </DialogPrimitive.Close>
-      </DialogPrimitive.Content>
+      />
     </DialogPrimitive.Portal>
   )
 }
@@ -65,10 +43,10 @@ function DialogTitle({
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("pr-10 text-base font-medium", className)}
+      className={cn("text-base font-medium", className)}
       {...props}
     />
   )
 }
 
-export { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger }
+export { Dialog, DialogContent, DialogTitle, DialogTrigger }

@@ -5,7 +5,7 @@ import { TextField } from "@/components/Form";
 import { FormDialog } from "@/components/FormDialog";
 import { PageHeader } from "@/components/PageHeader";
 import { PendingButton } from "@/components/PendingButton";
-import { Button } from "@/components/ui/button";
+import { RowButton } from "@/components/RowButton";
 import { FieldError } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -36,11 +36,7 @@ export function AccountPage() {
           label="E-mail"
           action={
             <FormDialog
-              trigger={
-                <Button variant="ghost" size="sm" aria-label="Trocar e-mail">
-                  Trocar
-                </Button>
-              }
+              trigger={<RowButton verb="Trocar" name="e-mail" />}
               title="Trocar e-mail"
               schema={changeEmailInput}
               defaults={{ email: "", current_password: "" }}

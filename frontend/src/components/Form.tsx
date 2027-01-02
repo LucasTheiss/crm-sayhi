@@ -12,38 +12,50 @@ import {
 import type { z } from "zod";
 
 import { PendingButton } from "@/components/PendingButton";
+import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { onlyChanged } from "@/lib/onlyChanged";
 
-export type FormProps<Values extends FieldValues, Output, Result> = {
+export type FormProps<Values extends FieldValues, Output extends object, Result> = {
   schema: z.ZodType<Output, Values>;
   defaults: DefaultValues<Values>;
+  record?: DefaultValues<Values>; // editar: parte dele, e manda só o que mudou
   save: UseMutationOptions<Result, Error, Output>;
   onDone?: (result: Result) => void;
+  close?: () => void; // dentro de diálogo: mostra "Cancelar" e fecha ao gravar
   submitLabel: string;
   pendingLabel?: string;
-  cancel?: ReactNode;
   children: ReactNode;
 };
 
-export function Form<Values extends FieldValues, Output, Result>({
+export function Form<Values extends FieldValues, Output extends object, Result>({
   schema,
   defaults,
+  record,
   save,
   onDone,
+  close,
   submitLabel,
   pendingLabel = "Salvando…",
-  cancel,
   children,
 }: FormProps<Values, Output, Result>) {
   const queryClient = useQueryClient();
   const mutation = useMutation(save);
-  const form = useForm({ resolver: zodResolver(schema), defaultValues: defaults });
+  const form = useForm({ resolver: zodResolver(schema), defaultValues: record ?? defaults });
+  const { dirtyFields } = form.formState; // só é acompanhado se for lido aqui, fora do envio
 
   const submit = form.handleSubmit((values) => {
     // Enter segurado envia de novo antes de o botão mudar: seriam dois registros
     if (queryClient.isMutating({ mutationKey: save.mutationKey })) return;
-    mutation.mutate(values, { onSuccess: onDone });
+    const body = record ? onlyChanged(values, dirtyFields) : values;
+    if (Object.keys(body).length === 0) return close?.();
+    mutation.mutate(body as Output, {
+      onSuccess: (result) => {
+        close?.();
+        onDone?.(result);
+      },
+    });
   });
 
   return (
@@ -53,7 +65,11 @@ export function Form<Values extends FieldValues, Output, Result>({
           {children}
           <FieldError>{mutation.error?.message}</FieldError>
           <div className="flex justify-end gap-2">
-            {cancel}
+            {close && (
+              <Button variant="outline" type="button" onClick={close}>
+                Cancelar
+              </Button>
+            )}
             <PendingButton
               type="submit"
               className="only:flex-1"

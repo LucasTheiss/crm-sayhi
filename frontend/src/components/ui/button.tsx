@@ -20,7 +20,6 @@ const buttonVariants = cva(
       size: {
         default: "h-9 gap-1.5 px-3 pointer-coarse:h-11",
         sm: "h-7 gap-1 rounded-md px-2.5 pointer-coarse:h-11",
-        icon: "size-9 pointer-coarse:size-11",
       },
     },
     defaultVariants: {

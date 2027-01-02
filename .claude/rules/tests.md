@@ -9,7 +9,7 @@ Teste pela API, com `client`. Use `db` só para montar o que ainda não tem rota
 
 | Fixture | Entrega |
 |---|---|
-| `client` | API com banco novo por teste, 1 superadmin e 1 empresa |
+| `client` | API com banco novo por teste, 1 superadmin e 1 empresa; `GET` que faz commit reprova o teste |
 | `superadmin_header`, `admin_header`, `user_header` | `Authorization` de cada papel; admin e user são de `test_company` |
 | `test_company`, `other_company` | Empresa deles e uma de fora |
 | `db` | `Session` do mesmo banco |

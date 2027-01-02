@@ -8,6 +8,8 @@
 - Tirar do log de acesso o que vem depois do `?`: a busca vai na URL, e com ela nome, telefone e e-mail de cliente. Vale para o uvicorn e para todo proxy na frente dele.
 - Conferir que o usuário do banco pode criar extensão: a migration da busca cria a `pg_trgm`. Essa migration segura as gravações em contatos e leads enquanto cria os índices, uns 7 s com 300 mil de cada.
 - Escrever o container da tela, com Caddy, e decidir quem roda `alembic upgrade head` antes de a API nova subir.
+- No Caddy, responder a tela com `Content-Security-Policy: frame-ancestors 'none'`. Hoje um subdomínio do mesmo domínio abre o CRM num quadro, já logado (conferido no Chrome e no Edge), e pode fazer a pessoa clicar sem ver.
+- Fechar `/docs`, `/redoc` e `/openapi.json` em produção. Em `/api/docs` roda um script de CDN, sem `integrity`, no endereço do CRM, onde a sessão da pessoa vale.
 - Backup diário do Postgres para fora da VPS, e uma restauração testada.
 - Conferir na VPS a RAM livre (o CRM pede cerca de 1 GB) e em que região ela fica.
 

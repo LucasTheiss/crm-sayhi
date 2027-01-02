@@ -12,3 +12,5 @@ frontend/dist/
 .qodo/
 .claude/worktrees/
 docs/timeline.md
+# imagens das telas, para olhar sem subir o projeto
+capturas/

@@ -78,10 +78,11 @@ export function DataTable<T extends { id: number }>({
             </TableHead>
           </TableRow>
         </TableHeader>
-        {/* esmaece a lista da busca ou página anterior, se a nova demorar */}
+        {/* a lista que está de saída não aceita clique: o diálogo aberto numa linha sumiria com ela */}
         <TableBody
           aria-busy={!rows}
-          className={cn("transition-opacity", query.isPlaceholderData && "opacity-50 delay-150")}
+          inert={!!rows && query.isPlaceholderData}
+          className="transition-opacity inert:opacity-50 inert:delay-150"
         >
           {rows
             ? rows.map((row) => (

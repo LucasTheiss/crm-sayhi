@@ -113,7 +113,8 @@ function SearchField() {
   useEffect(() => {
     if (typed === undefined) return;
     const timer = setTimeout(() => {
-      // o roteador muda o endereço numa transição: fora dela, o campo piscaria o texto antigo
+      // o roteador muda o endereço numa transição: fora dela, o campo voltaria por um instante ao
+      // texto antigo, e a letra digitada ali se perderia
       startTransition(() => {
         // de uma busca para outra, troca o endereço: Voltar sai da busca, e não de cada palavra dela
         if (typed !== search) setParams(typed ? { search: typed } : {}, { replace: !!typed && !!search });

@@ -19,7 +19,7 @@ from app.modules.users.model import User
 controller = APIRouter()
 
 duplicate_detail = "Já existe um motivo de perda com esse nome"
-in_use_detail = "Motivo de perda em uso, troque o motivo dos negócios antes de excluir"
+in_use_detail = "Motivo de perda em uso, troque o motivo dos leads antes de excluir"
 
 
 @controller.post("", response_model=LossReasonView, status_code=201)

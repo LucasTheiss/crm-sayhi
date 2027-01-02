@@ -92,7 +92,7 @@ async def test_same_tag_twice_is_refused(
         await create(client, user_header, "/taggings", **body)
         repeated = await client.post("/taggings", headers=user_header, json=body)
         assert repeated.status_code == 409, target
-        assert repeated.json() == {"detail": "Esse negócio ou contato já tem essa tag"}, target
+        assert repeated.json() == {"detail": "Esse lead ou contato já tem essa tag"}, target
         await create(client, user_header, "/taggings", **{**body, "tag_id": other["id"]})
 
 

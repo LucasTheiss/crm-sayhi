@@ -29,7 +29,7 @@ from app.modules.users.model import User
 controller = APIRouter()
 
 integrity_detail = "Não foi possível salvar o funil, recarregue a página e tente de novo"
-in_use_detail = "Funil em uso, mova os negócios para outro funil antes de excluir"
+in_use_detail = "Funil em uso, mova os leads para outro funil antes de excluir"
 
 
 @controller.post("", response_model=PipelineView, status_code=201)

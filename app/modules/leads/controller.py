@@ -26,7 +26,7 @@ from app.modules.users.model import User
 
 controller = APIRouter()
 
-integrity_detail = "Não foi possível salvar o negócio, recarregue a página e tente de novo"
+integrity_detail = "Não foi possível salvar o lead, recarregue a página e tente de novo"
 
 
 def _assert_references(db: Session, body: LeadCreate | LeadUpdate, company_id: int) -> None:

@@ -29,7 +29,7 @@ from app.modules.users.model import User
 controller = APIRouter()
 
 integrity_detail = "Não foi possível salvar a etapa, recarregue a página e tente de novo"
-in_use_detail = "Etapa em uso, mova os negócios para outra etapa antes de excluir"
+in_use_detail = "Etapa em uso, mova os leads para outra etapa antes de excluir"
 
 
 def _get_stage(db: Session, current: User, stage_id: int, lock: bool = False) -> PipelineStage:

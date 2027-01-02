@@ -24,7 +24,7 @@ from app.modules.users.model import User
 controller = APIRouter()
 
 duplicate_detail = "Já existe um contato com esse e-mail"
-in_use_detail = "Contato em uso, troque o contato dos negócios antes de excluir"
+in_use_detail = "Contato em uso, troque o contato dos leads antes de excluir"
 
 
 @controller.post("", response_model=ContactView, status_code=201)

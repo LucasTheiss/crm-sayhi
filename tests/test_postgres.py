@@ -294,7 +294,7 @@ async def test_lead_moved_while_its_pipeline_is_deleted(
         assert (moved.status_code, deleted.status_code) == (200, 409)
         # com FOR UPDATE no lead, um esperava o outro, e deadlock também é 409
         assert deleted.json() == {
-            "detail": "Funil em uso, mova os negócios para outro funil antes de excluir"
+            "detail": "Funil em uso, mova os leads para outro funil antes de excluir"
         }
 
 
@@ -368,7 +368,7 @@ async def test_pipeline_deleted_while_a_lead_enters_it(
     # quem exclui trava as etapas antes do DELETE: sem isso, um esperava o outro, e deadlock também
     # é 409
     assert refused.json() == {
-        "detail": "Funil em uso, mova os negócios para outro funil antes de excluir"
+        "detail": "Funil em uso, mova os leads para outro funil antes de excluir"
     }
 
 

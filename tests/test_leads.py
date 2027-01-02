@@ -158,7 +158,7 @@ async def test_new_lead_goes_to_the_stage_or_to_the_first_open_one_of_the_pipeli
     )
     assert refused.status_code == 400
     assert refused.json() == {
-        "detail": "O funil não tem etapa aberta, crie uma antes de cadastrar o negócio"
+        "detail": "O funil não tem etapa aberta, crie uma antes de cadastrar o lead"
     }
 
 
@@ -291,7 +291,7 @@ async def test_card_above_is_in_the_stage(
     foreign = (await create(client, superadmin_header, "/leads", **outside.body))["id"]
     contacted = {"stage_id": sales.contacted}
     changed = {"detail": "A etapa mudou, recarregue a página e tente de novo"}
-    itself = {"detail": "O negócio não pode ficar abaixo dele mesmo"}
+    itself = {"detail": "O lead não pode ficar abaixo dele mesmo"}
     for changes, status, answer in (
         ({"after_lead_id": foreign}, 404, NOT_FOUND),
         ({"after_lead_id": 999}, 404, NOT_FOUND),
@@ -361,7 +361,7 @@ async def test_lost_needs_a_reason_and_only_lost_has_one(
     client: AsyncClient, user_header: dict, sales: SimpleNamespace, reason_id: int, body: dict
 ) -> None:
     missing = {"detail": "Informe o motivo da perda"}
-    extra = {"detail": "Só negócio perdido tem motivo da perda, tire o motivo ou mude a etapa"}
+    extra = {"detail": "Só lead perdido tem motivo da perda, tire o motivo ou mude a etapa"}
     # aberto, ganho e reaberto: nenhum tem motivo guardado para reaproveitar
     lost = {"stage_id": sales.lost, "loss_reason_id": reason_id}
     leads = [
@@ -638,7 +638,7 @@ async def test_related_record_deleted_by_another_request(
         refused = await client.request(method, url, headers=user_header, json={**body, **changes})
         assert refused.status_code == 409, method
         assert refused.json() == {
-            "detail": "Não foi possível salvar o negócio, recarregue a página e tente de novo"
+            "detail": "Não foi possível salvar o lead, recarregue a página e tente de novo"
         }
 
 

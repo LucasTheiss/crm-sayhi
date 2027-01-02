@@ -32,7 +32,7 @@ def get_entry_stage(db: Session, pipeline_id: int, company_id: int) -> PipelineS
     if stage is None:
         raise HTTPException(
             status_code=400,
-            detail="O funil não tem etapa aberta, crie uma antes de cadastrar o negócio",
+            detail="O funil não tem etapa aberta, crie uma antes de cadastrar o lead",
         )
     return stage
 
@@ -44,7 +44,7 @@ def set_stage(db: Session, lead: Lead, stage: PipelineStage, loss_reason_id: int
         if loss_reason_id is not None:
             raise HTTPException(
                 status_code=400,
-                detail="Só negócio perdido tem motivo da perda, tire o motivo ou mude a etapa",
+                detail="Só lead perdido tem motivo da perda, tire o motivo ou mude a etapa",
             )
         lead.loss_reason_id = None
     elif loss_reason_id is not None:
@@ -80,7 +80,7 @@ def set_sort(db: Session, lead: Lead, after_lead_id: int | None) -> None:
         return
     after = get_card(db, after_lead_id, **stage)
     if after is lead:
-        raise HTTPException(status_code=400, detail="O negócio não pode ficar abaixo dele mesmo")
+        raise HTTPException(status_code=400, detail="O lead não pode ficar abaixo dele mesmo")
     below = (
         select(Lead.sort)
         .filter_by(**stage)

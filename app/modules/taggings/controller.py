@@ -22,7 +22,7 @@ from app.modules.users.model import User
 
 controller = APIRouter()
 
-duplicate_detail = "Esse negócio ou contato já tem essa tag"
+duplicate_detail = "Esse lead ou contato já tem essa tag"
 integrity_detail = "Não foi possível pôr ou tirar a tag, recarregue a página e tente de novo"
 
 

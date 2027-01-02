@@ -3,8 +3,10 @@ from types import SimpleNamespace
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import text
+from sqlalchemy import text, update
 from sqlalchemy.orm import Session
+
+from app.modules import Lead
 
 PIPELINE = {"name": "Vendas", "is_pinned": False}
 
@@ -287,7 +289,7 @@ async def test_board_filters_change_the_totals(
 
 @pytest.mark.asyncio
 async def test_board_shows_20_cards_and_goes_on_after_the_last_one(
-    client: AsyncClient, user_header: dict, sales: SimpleNamespace
+    client: AsyncClient, db: Session, user_header: dict, sales: SimpleNamespace
 ) -> None:
     async def column(**cursor) -> list[int]:
         params = {"stage_id": sales.new, **cursor}
@@ -304,6 +306,13 @@ async def test_board_shows_20_cards_and_goes_on_after_the_last_one(
     assert await column() == order[:20]
     assert await column(after_lead_id=order[19]) == order[20:]
     assert await column(after_lead_id=order[24]) == []
+
+    # empatados, o mais novo vem primeiro, e a rolagem não pula nenhum
+    db.execute(update(Lead).values(sort=1))
+    db.commit()
+    order = ids[::-1]
+    assert await column() == order[:20]
+    assert await column(after_lead_id=order[19]) == order[20:]
 
 
 @pytest.mark.asyncio

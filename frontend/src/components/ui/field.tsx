@@ -1,8 +1,6 @@
 import * as React from "react"
 import { cn } from "cn"
 
-import { Label } from "@/components/ui/label"
-
 function FieldGroup({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
@@ -26,14 +24,11 @@ function Field({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-function FieldLabel({
-  className,
-  ...props
-}: React.ComponentProps<typeof Label>) {
+function FieldLabel({ className, ...props }: React.ComponentProps<"label">) {
   return (
-    <Label
+    <label
       data-slot="field-label"
-      className={cn("w-fit leading-snug", className)}
+      className={cn("w-fit text-sm leading-snug font-medium select-none", className)}
       {...props}
     />
   )

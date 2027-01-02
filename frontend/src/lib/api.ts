@@ -12,16 +12,7 @@ export class ApiError extends Error {
 // `detail` em texto fomos nós que escrevemos; o 422 do Pydantic manda uma lista, em inglês
 const errorBody = z.object({ detail: z.string() });
 
-function errorMessage(status: number, body: unknown) {
-  const written = errorBody.safeParse(body).data?.detail;
-  if (written) return written;
-  return status === 422
-    ? "O servidor recusou um dos valores. Revise os campos e tente de novo."
-    : "O servidor não conseguiu responder. Espere um instante e tente de novo.";
-}
-
 // Único `fetch` do projeto. A sessão é um cookie que nenhum script lê: o navegador o manda sozinho.
-// Rota sem corpo (DELETE): api(z.void(), path, { method: "DELETE" })
 export async function api<T>(
   schema: z.ZodType<T>,
   path: string,
@@ -38,7 +29,13 @@ export async function api<T>(
     });
   });
   const data: unknown = await response.json().catch(() => undefined);
-  if (!response.ok) throw new ApiError(response.status, errorMessage(response.status, data));
+  if (!response.ok) {
+    const fallback =
+      response.status === 422
+        ? "O servidor recusou um dos valores. Revise os campos e tente de novo."
+        : "O servidor não conseguiu responder. Espere um instante e tente de novo.";
+    throw new ApiError(response.status, errorBody.safeParse(data).data?.detail || fallback);
+  }
 
   const parsed = schema.safeParse(data);
   if (parsed.success) return parsed.data;

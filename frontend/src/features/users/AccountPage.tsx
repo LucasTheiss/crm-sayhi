@@ -14,13 +14,7 @@ import {
   type ChangeEmailInput,
   logout,
   meQuery,
-  type User,
 } from "@/features/users/api";
-
-function roleName(me: User) {
-  if (me.role === "user") return "Vendedor";
-  return me.company_id === null ? "Equipe SayHi" : "Administrador";
-}
 
 export function AccountPage() {
   const { data: me } = useQuery(meQuery);
@@ -55,12 +49,11 @@ export function AccountPage() {
             </FormDialog>
           }
         >
-          {me?.email ?? <Skeleton className="h-4 w-48" />}
+          {me?.email ?? <Skeleton className="h-4 w-36" />}
           <p role="status" className="text-muted-foreground">
             {sent && `${sent}. Ele vale por 1 hora.`}
           </p>
         </Row>
-        <Row label="Perfil">{me ? roleName(me) : <Skeleton className="h-4 w-28" />}</Row>
       </dl>
       <div className="flex flex-col items-start gap-2">
         <PendingButton

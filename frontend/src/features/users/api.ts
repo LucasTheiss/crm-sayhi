@@ -10,7 +10,7 @@ const user = z.object({
   company_id: z.number().nullable(), // superadmin não tem empresa
   role: z.enum(["admin", "user"]),
 });
-export type User = z.infer<typeof user>;
+type User = z.infer<typeof user>;
 
 export const isCompanyAdmin = (me: User) => me.role === "admin" && me.company_id !== null;
 

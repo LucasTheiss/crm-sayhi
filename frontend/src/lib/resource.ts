@@ -3,8 +3,7 @@ import { z } from "zod";
 
 import { api } from "@/lib/api";
 
-// Cadastro simples de um módulo: lista curta, criar, editar e excluir.
-// `name` é o caminho na API e a chave no cache. Gravou, o QueryClient refaz as buscas dela (main.tsx).
+// `name` é o caminho na API e a chave no cache: gravou, o QueryClient refaz as buscas dela (main.tsx)
 export function resource<T>(name: string, schema: z.ZodType<T>) {
   return {
     list: queryOptions({

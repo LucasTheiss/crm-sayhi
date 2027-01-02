@@ -14,7 +14,8 @@ import type { z } from "zod";
 import { PendingButton } from "@/components/PendingButton";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { Input, NativeSelect } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { onlyChanged } from "@/lib/onlyChanged";
 
 export type FormProps<Values extends FieldValues, Output extends object, Result> = {
@@ -105,6 +106,45 @@ export function TextField<T extends FieldValues>({ name, label, ...input }: Text
         {...input}
         {...register(name)}
       />
+      <FieldError id={`${id}-error`}>{error?.message}</FieldError>
+    </Field>
+  );
+}
+
+type SelectFieldProps<T extends FieldValues> = Omit<ComponentProps<typeof NativeSelect>, "name"> & {
+  name: Path<T>;
+  label: string;
+  valueAsNumber?: boolean; // a opção é um id
+};
+
+// As opções vão em `children`. Sem elas, ainda estão chegando: o lugar do campo fica em cinza.
+export function SelectField<T extends FieldValues>({
+  name,
+  label,
+  valueAsNumber,
+  children,
+  ...select
+}: SelectFieldProps<T>) {
+  const id = useId();
+  const { register, getFieldState, formState } = useFormContext<T>();
+  const { error } = getFieldState(name, formState);
+
+  return (
+    <Field data-invalid={!!error}>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      {children ? (
+        <NativeSelect
+          id={id}
+          aria-invalid={!!error}
+          aria-describedby={error && `${id}-error`}
+          {...select}
+          {...register(name, { valueAsNumber })}
+        >
+          {children}
+        </NativeSelect>
+      ) : (
+        <Skeleton className="h-9 pointer-coarse:h-11" />
+      )}
       <FieldError id={`${id}-error`}>{error?.message}</FieldError>
     </Field>
   );

@@ -1,11 +1,12 @@
 import * as React from "react"
 import { cn } from "cn"
 
+// Em skeleton não rola: ali nada recebe foco, e quem usa teclado não teria como rolar.
 function Table({ className, ...props }: React.ComponentProps<"table">) {
   return (
     <div
       data-slot="table-container"
-      className="relative w-full overflow-x-auto rounded-xl border bg-card"
+      className="relative w-full overflow-x-auto rounded-xl border bg-card has-aria-busy:overflow-x-hidden"
     >
       <table
         data-slot="table"

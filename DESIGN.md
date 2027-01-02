@@ -64,8 +64,9 @@ O raio vem do componente shadcn. Não some `rounded-*` por cima.
 | Precisa de | Use |
 |---|---|
 | Título, linha de apoio e ação da tela | `PageHeader` |
-| Lista | `DataTable` |
+| Lista | `DataTable`; se passa de 200 linhas, `Pagination` em volta |
 | Criar ou editar até 6 campos | `FormDialog` com `TextField`; fora de diálogo, `Form` |
+| Escolher em lista curta (responsável, papel) | `SelectField`, o `<select>` do navegador com a aparência dos campos |
 | Registro com histórico (lead, contato) | Página própria, com URL |
 | Confirmar exclusão | `ConfirmDelete`, que diz a consequência |
 | Ação na linha da tabela | `RowButton`: à vista, "Editar"; para leitor de tela, "Editar Preço alto" |
